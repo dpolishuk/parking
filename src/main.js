@@ -10,6 +10,10 @@ import { GameState } from './game/GameState.js';
 import { HUD } from './ui/HUD.js';
 import { ReplayRecorder } from './game/ReplayRecorder.js';
 import { ReplayPlayer } from './game/ReplayPlayer.js';
+import { Effects } from './scene/Effects.js';
+
+// Expose THREE for Playwright tests.
+window.THREE = THREE;
 
 // Constants
 const MAX_ACCUMULATED_TIME = 0.25;
@@ -31,6 +35,7 @@ class App {
         this.gameState = new GameState(this.hud);
         this.replayRecorder = new ReplayRecorder();
         this.replayPlayer = new ReplayPlayer(this.scene, this.ghostCarModel);
+        this.effects = new Effects(this.scene.getScene());
         this.wasParked = false;
 
         this.setupResize();
@@ -76,6 +81,7 @@ class App {
             this.parkingScene.build(mode);
             this.vehicle.setMode(mode);
             this.vehicle.reset();
+            this.effects.clear();
 
             // Update judge target zone reference
             this.parkingJudge.refreshTargetZone();
@@ -168,6 +174,11 @@ class App {
 
         // Render
         this.updateVisuals();
+
+        if (!this.replayPlayer.isPlaying()) {
+            this.effects.update(this.vehicle, dt);
+        }
+
         this.scene.render();
     }
 
@@ -176,6 +187,7 @@ class App {
 
         if (input.reset) {
             this.vehicle.reset();
+            this.effects.clear();
             this.parkingJudge.clearCollisions();
             this.gameState.startAttempt(this.gameState.mode);
             this.replayRecorder.clear();

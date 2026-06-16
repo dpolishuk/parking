@@ -500,3 +500,160 @@ test('ghost car is visible and translucent during replay', async ({ page }) => {
     expect(ghostInfo.meshCount).toBeGreaterThan(0);
     expect(ghostInfo.isTranslucent).toBe(true);
 });
+
+test('HDR environment is set after load', async ({ page }) => {
+    await waitForApp(page);
+
+    const envInfo = await page.evaluate(() => {
+        const scene = window.app.scene.getScene();
+        return {
+            environmentSet: scene.environment !== null,
+            backgroundIsTexture: scene.background instanceof THREE.Texture,
+        };
+    });
+
+    expect(envInfo.environmentSet).toBe(true);
+    expect(envInfo.backgroundIsTexture).toBe(true);
+});
+
+test('headlights exist and are visible', async ({ page }) => {
+    await waitForApp(page);
+
+    const lightsInfo = await page.evaluate(() => {
+        const carModel = window.app.carModel;
+        if (!carModel || !carModel.lightsGroup) return null;
+
+        const spotLights = [];
+        carModel.lightsGroup.traverse((obj) => {
+            if (obj.isSpotLight) {
+                spotLights.push({
+                    intensity: obj.intensity,
+                    visible: obj.visible,
+                    targetInScene: obj.target && obj.target.parent !== null,
+                });
+            }
+        });
+
+        return {
+            spotLightCount: spotLights.length,
+            allVisible: spotLights.every((l) => l.visible),
+            allIntense: spotLights.every((l) => l.intensity > 0),
+            targetsValid: spotLights.every((l) => l.targetInScene),
+        };
+    });
+
+    expect(lightsInfo).not.toBeNull();
+    expect(lightsInfo.spotLightCount).toBe(2);
+    expect(lightsInfo.allVisible).toBe(true);
+    expect(lightsInfo.allIntense).toBe(true);
+    expect(lightsInfo.targetsValid).toBe(true);
+});
+
+test('taillights glow red at rear', async ({ page }) => {
+    await waitForApp(page);
+
+    const tailInfo = await page.evaluate(() => {
+        const carModel = window.app.carModel;
+        if (!carModel || !carModel.lightsGroup) return null;
+
+        const pointLights = [];
+        const redMeshes = [];
+        carModel.lightsGroup.traverse((obj) => {
+            if (obj.isPointLight) {
+                pointLights.push({
+                    color: obj.color.getHex(),
+                    intensity: obj.intensity,
+                    visible: obj.visible,
+                    position: obj.position.clone(),
+                });
+            }
+            if (obj.isMesh && obj.material && obj.material.color) {
+                redMeshes.push({
+                    color: obj.material.color.getHex(),
+                    position: obj.position.clone(),
+                });
+            }
+        });
+
+        return {
+            pointLightCount: pointLights.length,
+            allRed: pointLights.every((l) => l.color === 0xff0000),
+            allVisible: pointLights.every((l) => l.visible),
+            allAtRear: pointLights.every((l) => l.position.x < -1.5),
+            redMeshCount: redMeshes.length,
+        };
+    });
+
+    expect(tailInfo).not.toBeNull();
+    expect(tailInfo.pointLightCount).toBe(2);
+    expect(tailInfo.allRed).toBe(true);
+    expect(tailInfo.allVisible).toBe(true);
+    expect(tailInfo.allAtRear).toBe(true);
+    expect(tailInfo.redMeshCount).toBeGreaterThanOrEqual(2);
+});
+
+test('effects instance exists', async ({ page }) => {
+    await waitForApp(page);
+
+    const effectsInfo = await page.evaluate(() => {
+        const effects = window.app.effects;
+        return {
+            exists: effects !== undefined && effects !== null,
+            hasSmokeTexture: effects.smokeTexture instanceof THREE.Texture,
+            hasSmokeMaterial: effects.smokeMaterial instanceof THREE.SpriteMaterial,
+        };
+    });
+
+    expect(effectsInfo.exists).toBe(true);
+    expect(effectsInfo.hasSmokeTexture).toBe(true);
+    expect(effectsInfo.hasSmokeMaterial).toBe(true);
+});
+
+test('skid marks or smoke spawn under hard braking', async ({ page }) => {
+    await waitForApp(page);
+
+    // Accelerate to build wheel slip, then brake hard to lock wheels.
+    await page.keyboard.down('w');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('w');
+
+    await page.keyboard.down('s');
+    await page.keyboard.down('a');
+    await page.waitForTimeout(2000);
+    await page.keyboard.up('s');
+    await page.keyboard.up('a');
+
+    const effectsState = await page.evaluate(() => {
+        const effects = window.app.effects;
+        return {
+            skidMarks: effects.skidMarkSegments.length,
+            smokeSpritesActive: effects.smokeSprites.filter((s) => s.userData.active).length,
+        };
+    });
+
+    expect(effectsState.skidMarks + effectsState.smokeSpritesActive).toBeGreaterThan(0);
+});
+
+test('post-processing composer is used for rendering', async ({ page }) => {
+    await waitForApp(page);
+
+    const renderInfo = await page.evaluate(() => {
+        const scene = window.app.scene;
+        const rendererSize = scene.renderer.getSize(new THREE.Vector2());
+        return {
+            hasComposer: scene.composer !== undefined && scene.composer !== null,
+            hasBloomPass: scene.bloomPass !== undefined && scene.bloomPass !== null,
+            hasRenderPass: scene.composer.passes.some((p) => p.constructor && p.constructor.name === 'RenderPass'),
+            hasBloomPassInComposer: scene.composer.passes.some((p) => p.constructor && p.constructor.name === 'UnrealBloomPass'),
+            rendererWidth: rendererSize.width,
+            rendererHeight: rendererSize.height,
+        };
+    });
+
+    expect(renderInfo.hasComposer).toBe(true);
+    expect(renderInfo.hasBloomPass).toBe(true);
+    expect(renderInfo.hasRenderPass).toBe(true);
+    expect(renderInfo.hasBloomPassInComposer).toBe(true);
+    expect(renderInfo.rendererWidth).toBeGreaterThan(0);
+    expect(renderInfo.rendererHeight).toBeGreaterThan(0);
+});

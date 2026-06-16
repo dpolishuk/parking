@@ -15,6 +15,13 @@ const WHEEL_AXIS_OFFSET = new THREE.Quaternion().setFromAxisAngle(
     -Math.PI / 2
 );
 
+// Headlight / taillight positions in chassis-local space (X forward, Y up, Z right).
+const HEADLIGHT_LEFT = new THREE.Vector3(2.15, 0.65, 0.7);
+const HEADLIGHT_RIGHT = new THREE.Vector3(2.15, 0.65, -0.7);
+const TAILLIGHT_LEFT = new THREE.Vector3(-2.15, 0.65, 0.7);
+const TAILLIGHT_RIGHT = new THREE.Vector3(-2.15, 0.65, -0.7);
+const HEADLIGHT_TARGET_OFFSET = new THREE.Vector3(10, 0.5, 0);
+
 export class CarModel {
     constructor() {
         this.mesh = new THREE.Group();
@@ -22,6 +29,11 @@ export class CarModel {
         this.chassis = null;
         this.wheels = [];
         this.placeholder = null;
+        this.lightsGroup = null;
+        this.headlights = [];
+        this.taillights = [];
+        this.headlightTargets = [];
+        this.lightsOn = true;
     }
 
     async load() {
@@ -57,6 +69,7 @@ export class CarModel {
             }
 
             this.mesh.add(root);
+            this.buildLights();
             this.loaded = true;
             console.log('Car model loaded.');
         } catch (err) {
@@ -74,6 +87,7 @@ export class CarModel {
         this.mesh.add(placeholderMesh);
         this.chassis = this.placeholder.chassis;
         this.wheels = this.placeholder.wheels;
+        this.buildLights();
         this.loaded = true;
     }
 
@@ -106,6 +120,118 @@ export class CarModel {
 
         const scale = Math.min(TARGET_LENGTH / size.x, TARGET_WIDTH / size.z);
         root.scale.setScalar(scale);
+    }
+
+    buildLights() {
+        this.lightsGroup = new THREE.Group();
+        this.lightsGroup.name = 'car-lights';
+
+        const headlightMat = new THREE.MeshBasicMaterial({
+            color: 0xfffee0,
+            transparent: true,
+            opacity: 0.9,
+        });
+        const taillightMat = new THREE.MeshBasicMaterial({
+            color: 0xff0000,
+            transparent: true,
+            opacity: 0.85,
+        });
+
+        const headlightPlaneGeo = new THREE.PlaneGeometry(0.35, 0.25);
+        const taillightPlaneGeo = new THREE.PlaneGeometry(0.3, 0.2);
+
+        // Headlight meshes face forward (+X), so rotate around Y by +90 deg.
+        const headlightRot = new THREE.Euler(0, Math.PI / 2, 0);
+
+        // Taillight meshes face backward (-X), so rotate around Y by -90 deg.
+        const taillightRot = new THREE.Euler(0, -Math.PI / 2, 0);
+
+        const leftHeadMesh = new THREE.Mesh(headlightPlaneGeo, headlightMat.clone());
+        leftHeadMesh.position.copy(HEADLIGHT_LEFT);
+        leftHeadMesh.rotation.copy(headlightRot);
+        this.lightsGroup.add(leftHeadMesh);
+
+        const rightHeadMesh = new THREE.Mesh(headlightPlaneGeo, headlightMat.clone());
+        rightHeadMesh.position.copy(HEADLIGHT_RIGHT);
+        rightHeadMesh.rotation.copy(headlightRot);
+        this.lightsGroup.add(rightHeadMesh);
+
+        const leftTailMesh = new THREE.Mesh(taillightPlaneGeo, taillightMat.clone());
+        leftTailMesh.position.copy(TAILLIGHT_LEFT);
+        leftTailMesh.rotation.copy(taillightRot);
+        this.lightsGroup.add(leftTailMesh);
+
+        const rightTailMesh = new THREE.Mesh(taillightPlaneGeo, taillightMat.clone());
+        rightTailMesh.position.copy(TAILLIGHT_RIGHT);
+        rightTailMesh.rotation.copy(taillightRot);
+        this.lightsGroup.add(rightTailMesh);
+
+        // SpotLight beams
+        const headlightConfig = {
+            color: 0xfffee0,
+            intensity: 80,
+            distance: 40,
+            angle: 0.5,
+            penumbra: 0.3,
+            decay: 1.5,
+            castShadow: false,
+        };
+
+        [HEADLIGHT_LEFT, HEADLIGHT_RIGHT].forEach((pos, index) => {
+            const spot = new THREE.SpotLight(headlightConfig.color, headlightConfig.intensity);
+            spot.distance = headlightConfig.distance;
+            spot.angle = headlightConfig.angle;
+            spot.penumbra = headlightConfig.penumbra;
+            spot.decay = headlightConfig.decay;
+            spot.castShadow = headlightConfig.castShadow;
+            spot.position.copy(pos);
+
+            const target = new THREE.Object3D();
+            target.position.copy(pos).add(HEADLIGHT_TARGET_OFFSET);
+            target.position.y = 0.5;
+            this.lightsGroup.add(target);
+            spot.target = target;
+            this.headlightTargets.push(target);
+
+            this.lightsGroup.add(spot);
+            this.headlights.push(spot);
+        });
+
+        // Taillight glow point lights
+        const taillightConfig = {
+            color: 0xff0000,
+            intensity: 20,
+            distance: 8,
+            decay: 1.5,
+        };
+
+        [TAILLIGHT_LEFT, TAILLIGHT_RIGHT].forEach((pos) => {
+            const point = new THREE.PointLight(taillightConfig.color, taillightConfig.intensity);
+            point.distance = taillightConfig.distance;
+            point.decay = taillightConfig.decay;
+            point.position.copy(pos);
+            this.lightsGroup.add(point);
+            this.taillights.push(point);
+        });
+
+        this.mesh.add(this.lightsGroup);
+        this.setLightsOn(this.lightsOn);
+    }
+
+    setLightsOn(on) {
+        this.lightsOn = on;
+        if (!this.lightsGroup) return;
+        this.headlights.forEach((light) => {
+            light.visible = on;
+        });
+        this.taillights.forEach((light) => {
+            light.visible = on;
+        });
+        this.lightsGroup.children.forEach((child) => {
+            if (child.isMesh) {
+                child.visible = on;
+            }
+        });
     }
 
     update(chassisBody, vehicle) {
@@ -162,6 +288,11 @@ export class CarModel {
             wheelMesh.position.copy(wheelWorldPos);
             wheelMesh.quaternion.copy(parentWorldQuat.invert().multiply(wheelWorldQuat));
         }
+
+        // Ensure spotlight targets stay in sync (their matrices drive the beams).
+        this.headlightTargets.forEach((target) => {
+            target.updateMatrixWorld();
+        });
     }
 
     setVisible(visible) {
