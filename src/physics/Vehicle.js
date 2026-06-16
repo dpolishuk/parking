@@ -1,4 +1,5 @@
 import * as CANNON from 'cannon-es';
+import { FIXED_DT } from './World.js';
 
 // Constants
 const MODE_STARTS = {
@@ -134,13 +135,15 @@ export class Vehicle {
     }
 
     update(dt) {
-        // Update steering with rate limit
+        // Update steering with rate limit scaled by timestep.
         const steerDiff = this.targetSteer - this.currentSteer;
-        if (Math.abs(steerDiff) <= STEER_SPEED) {
+        const step = STEER_SPEED * (dt / FIXED_DT);
+        if (Math.abs(steerDiff) <= step) {
             this.currentSteer = this.targetSteer;
         } else {
-            this.currentSteer += Math.sign(steerDiff) * STEER_SPEED;
+            this.currentSteer += Math.sign(steerDiff) * step;
         }
+        this.currentSteer = Math.max(-1, Math.min(1, this.currentSteer));
 
         const steerAngle = this.currentSteer * MAX_STEER_ANGLE;
 

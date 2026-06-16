@@ -36,6 +36,9 @@ export class Effects {
         this._euler = new THREE.Euler();
         this._wheelForward = new THREE.Vector3();
         this._chassisVel = new THREE.Vector3();
+
+        // Cumulative wheel rotation tracking for slip calculation.
+        this.lastWheelRotations = [];
     }
 
     createSmokeTexture() {
@@ -76,7 +79,7 @@ export class Effects {
                 transform.position.z
             );
 
-            const slip = this.computeWheelSlip(info, transform, dt);
+            const slip = this.computeWheelSlip(info, transform, dt, i);
 
             if (slip > SKID_SLIP_THRESHOLD && speed > SKID_SPEED_THRESHOLD) {
                 this.spawnSkidMark(contactPoint, transform.quaternion);
@@ -91,7 +94,7 @@ export class Effects {
         this.updateSmoke(dt);
     }
 
-    computeWheelSlip(wheelInfo, transform, dt) {
+    computeWheelSlip(wheelInfo, transform, dt, wheelIndex) {
         // Use the engine's sliding flag if it is available.
         if (wheelInfo.sliding) {
             return 5.0;
@@ -107,8 +110,13 @@ export class Effects {
         );
         this._wheelForward.set(1, 0, 0).applyQuaternion(this._quat);
 
+        // Use cumulative wheel rotation difference over the render frame so the
+        // calculation is independent of the internal physics-step deltaRotation.
         const radius = wheelInfo.radius || 0.35;
-        const deltaRotation = wheelInfo.deltaRotation || 0;
+        const rotationValue = wheelInfo.rotationValue || 0;
+        const lastRotation = this.lastWheelRotations[wheelIndex] ?? rotationValue;
+        const deltaRotation = rotationValue - lastRotation;
+        this.lastWheelRotations[wheelIndex] = rotationValue;
         const rollingSpeed = Math.abs(deltaRotation * radius / dt);
 
         // Project chassis velocity onto wheel forward direction.
@@ -205,7 +213,6 @@ export class Effects {
 
             const t = sprite.userData.lifetime / SMOKE_LIFETIME;
             sprite.position.addScaledVector(sprite.userData.velocity, dt);
-            sprite.position.y += sprite.userData.velocity.y * dt;
             sprite.material.opacity = 0.4 * (1 - t);
             const scale = 0.3 + t * 0.7;
             sprite.scale.setScalar(scale);
@@ -231,5 +238,7 @@ export class Effects {
             sprite.material.opacity = 0;
             sprite.scale.setScalar(0.01);
         });
+
+        this.lastWheelRotations.length = 0;
     }
 }

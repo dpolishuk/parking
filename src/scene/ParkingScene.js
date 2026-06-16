@@ -170,7 +170,11 @@ export class ParkingScene {
         mesh.receiveShadow = true;
         this._addMesh(mesh, { isObstacle: true });
 
-        const body = createKinematicCarBody(this.world, position, quaternion);
+        const body = createKinematicCarBody(
+            this.world,
+            { x: position.x, y: position.y + dimensions.y / 2, z: position.z },
+            quaternion
+        );
         this._addBody(body);
         return { mesh, body };
     }

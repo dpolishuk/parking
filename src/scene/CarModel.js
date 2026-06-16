@@ -92,10 +92,22 @@ export class CarModel {
     }
 
     applyClearcoat(node) {
+        const disposedMaterials = new Set();
         node.traverse((child) => {
             if (!child.isMesh || !child.material) return;
 
+            // Only apply clearcoat to body paint meshes.
+            const isBodyPaint =
+                child.name === 'Chassis' ||
+                (child.material.name && /paint|body|chassis/i.test(child.material.name));
+            if (!isBodyPaint) return;
+
             const old = child.material;
+            if (!disposedMaterials.has(old)) {
+                old.dispose();
+                disposedMaterials.add(old);
+            }
+
             const material = new THREE.MeshPhysicalMaterial({
                 color: old.color,
                 map: old.map,

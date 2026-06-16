@@ -127,20 +127,8 @@ export class Scene {
         this.scene.add(object);
     }
 
-    addToScene(object) {
-        this.scene.add(object);
-    }
-
-    logModelLoading() {
-        console.log('Loading car model...');
-    }
-
     getScene() {
         return this.scene;
-    }
-
-    isHDRReady() {
-        return this.hdrReady;
     }
 
     setCameraTarget(position, quaternion) {
@@ -161,14 +149,10 @@ export class Scene {
         this.renderer.setSize(width, height);
         this.composer.setSize(width, height);
         this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        this.bloomPass.resolution.set(width, height);
+        this.bloomPass.setSize(width, height);
     }
 
     render() {
         this.composer.render();
-    }
-
-    getDomElement() {
-        return this.renderer.domElement;
     }
 }

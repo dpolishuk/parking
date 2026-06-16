@@ -8,6 +8,10 @@ export class HUD {
         this.timerPanel = document.getElementById('timer-panel');
         this.replayPanel = document.getElementById('replay-panel');
         this.replayActive = false;
+
+        this._lastBadgeText = null;
+        this._lastBadgeClass = null;
+        this._lastSpeedText = null;
     }
 
     update(judge) {
@@ -72,13 +76,24 @@ export class HUD {
             }
         }
 
-        this.badge.textContent = text;
-        this.badge.className = `${baseClasses} ${colorClasses}`;
+        const newClassName = `${baseClasses} ${colorClasses}`;
+        if (this._lastBadgeText !== text) {
+            this.badge.textContent = text;
+            this._lastBadgeText = text;
+        }
+        if (this._lastBadgeClass !== newClassName) {
+            this.badge.className = newClassName;
+            this._lastBadgeClass = newClassName;
+        }
     }
 
     updateSpeed() {
         if (!this.speedDisplay) return;
-        this.speedDisplay.textContent = Math.round(this.vehicle.getCurrentSpeedKmh());
+        const speedText = `${Math.round(this.vehicle.getCurrentSpeedKmh())}`;
+        if (this._lastSpeedText !== speedText) {
+            this.speedDisplay.textContent = speedText;
+            this._lastSpeedText = speedText;
+        }
     }
 
     _syncReplayPanel() {

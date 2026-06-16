@@ -5,6 +5,12 @@ async function waitForApp(page) {
     await page.waitForTimeout(1500);
 }
 
+async function waitForParkedState(page) {
+    await expect(page.locator('#status-badge')).toContainText('Parked', { timeout: 3000 });
+    await page.waitForFunction(() => window.app && window.app.parkingJudge && window.app.parkingJudge.isParked());
+    await page.waitForFunction(() => window.app && window.app.replayRecorder && !window.app.replayRecorder.isRecording());
+}
+
 test('page loads without console errors and canvas is present', async ({ page }) => {
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
@@ -419,7 +425,7 @@ test('recording is captured after a successful park', async ({ page }) => {
         body.wakeUp();
     });
 
-    await expect(page.locator('#status-badge')).toContainText('Parked', { timeout: 3000 });
+    await waitForParkedState(page);
 
     const recordingLength = await page.evaluate(() => {
         return window.app.replayRecorder ? window.app.replayRecorder.getRecording().length : 0;
@@ -439,7 +445,7 @@ test('replay button toggles replay mode and hides live car', async ({ page }) =>
         body.wakeUp();
     });
 
-    await expect(page.locator('#status-badge')).toContainText('Parked', { timeout: 3000 });
+    await waitForParkedState(page);
 
     await page.click('#btn-replay');
     await page.waitForTimeout(500);
@@ -466,7 +472,7 @@ test('ghost car is visible and translucent during replay', async ({ page }) => {
         body.wakeUp();
     });
 
-    await expect(page.locator('#status-badge')).toContainText('Parked', { timeout: 3000 });
+    await waitForParkedState(page);
 
     await page.click('#btn-replay');
     await page.waitForTimeout(500);

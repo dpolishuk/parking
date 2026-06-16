@@ -43,11 +43,13 @@ class App {
         this.setupReplayToggle();
 
         // Load the car model before starting the simulation loop.
-        this.init();
+        this.init().catch((err) => {
+            console.error('App initialization failed:', err);
+        });
     }
 
     async init() {
-        this.scene.logModelLoading();
+        console.log('Loading car model...');
         await Promise.all([this.carModel.load(), this.ghostCarModel.load()]);
         this.scene.add(this.carModel.getMesh());
 
@@ -134,6 +136,25 @@ class App {
 
     stopReplay() {
         this.replayPlayer.stop();
+
+        // Snap the live vehicle to the final replay pose so it does not stay
+        // at the start position while the ghost was replaying.
+        const recording = this.replayRecorder.getRecording();
+        if (recording.length > 0) {
+            const snapshot = recording[recording.length - 1];
+            const body = this.vehicle.getChassisBody();
+            body.position.set(snapshot.position.x, snapshot.position.y, snapshot.position.z);
+            body.quaternion.set(
+                snapshot.quaternion.x,
+                snapshot.quaternion.y,
+                snapshot.quaternion.z,
+                snapshot.quaternion.w
+            );
+            body.velocity.set(0, 0, 0);
+            body.angularVelocity.set(0, 0, 0);
+            body.wakeUp();
+        }
+
         this.carModel.setVisible(true);
         this.ghostCarModel.setVisible(false);
         this.hud.setReplayActive(false);
