@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Симулятор парковки — Three.js</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a1a; font-family: 'Segoe UI', sans-serif; }
+        #canvas-container { width: 100vw; height: 100vh; }
+        .hud-panel {
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 12px;
+        }
+        .key-cap {
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #fff;
+            display: inline-block;
+            min-width: 28px;
+            text-align: center;
+        }
+        .steering-wheel {
+            width: 80px;
+            height: 80px;
+            border: 4px solid rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+            position: relative;
+            transition: transform 0.1s;
+        }
+        .steering-wheel::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 50%;
+            width: 4px;
+            height: 50%;
+            background: rgba(255, 255, 255, 0.8);
+            transform: translateX(-50%);
+        }
+        .trajectory-line {
+            opacity: 0.6;
+        }
+        .perfect-zone {
+            background: rgba(34, 197, 94, 0.2);
+            border: 2px dashed rgba(34, 197, 94, 0.6);
+        }
+    </style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<!-- UI Overlay -->
+<div class="absolute top-4 left-4 hud-panel p-4 text-white max-w-sm">
+    <h1 class="text-xl font-bold mb-2 text-blue-400">🚗 Симулятор парковки</h1>
+    
+    <div class="mb-3">
+        <label class="text-xs text-gray-400 uppercase tracking-wider">Режим парковки</label>
+        <div class="flex gap-2 mt-1">
+            <button onclick="setMode('parallel')" id="btn-parallel" class="px-3 py-1.5 rounded text-sm bg-blue-600 hover:bg-blue-500 transition">Параллельная</button>
+            <button onclick="setMode('perpendicular')" id="btn-perpendicular" class="px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition">Перпендикулярная</button>
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="text-xs text-gray-400 uppercase tracking-wider">Вид камеры</label>
+        <div class="flex gap-2 mt-1">
+            <button onclick="setCamera('top')" class="px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition">Сверху</button>
+            <button onclick="setCamera('follow')" class="px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition">Сзади</button>
+            <button onclick="setCamera('side')" class="px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition">Сбоку</button>
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="text-xs text-gray-400 uppercase tracking-wider">Помощники</label>
+        <div class="flex gap-2 mt-1 flex-wrap">
+            <button onclick="toggleTrajectory()" id="btn-traj" class="px-3 py-1.5 rounded text-sm bg-green-600 hover:bg-green-500 transition">Траектория</button>
+            <button onclick="toggleRadius()" id="btn-radius" class="px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition">Радиус поворота</button>
+            <button onclick="toggleGhost()" id="btn-ghost" class="px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition">Идеальная позиция</button>
+        </div>
+    </div>
+
+    <div class="border-t border-gray-700 pt-3">
+        <div class="flex items-center justify-between mb-2">
+            <span class="text-sm">Руль:</span>
+            <div class="steering-wheel" id="steering-visual" style="transform: rotate(0deg);"></div>
+        </div>
+        <div class="text-xs text-gray-400 mt-2">
+            <span class="key-cap">W</span> / <span class="key-cap">↑</span> — газ<br>
+            <span class="key-cap">S</span> / <span class="key-cap">↓</span> — тормоз/задний<br>
+            <span class="key-cap">A</span> / <span class="key-cap">←</span> — руль влево<br>
+            <span class="key-cap">D</span> / <span class="key-cap">→</span> — руль вправо<br>
+            <span class="key-cap">R</span> — сброс позиции
+        </div>
+    </div>
+</div>
+
+<div class="absolute bottom-4 left-4 hud-panel p-4 text-white max-w-md">
+    <h3 class="text-sm font-bold text-yellow-400 mb-2">💡 Подсказка для начинающих</h3>
+    <p id="hint-text" class="text-sm text-gray-300 leading-relaxed">
+        Выровняйтесь с соседним автомобилем. Затем крутите руль до упора вправо и двигайтесь назад до тех пор, пока машина не станет под углом ~45°. После этого выпрямите руль и продолжайте движение назад.
+    </p>
+    <div class="mt-2 flex gap-2">
+        <div class="text-xs px-2 py-1 rounded bg-gray-800">
+            Угол: <span id="angle-display" class="text-blue-400 font-mono">0°</span>
+        </div>
+        <div class="text-xs px-2 py-1 rounded bg-gray-800">
+            Скорость: <span id="speed-display" class="text-green-400 font-mono">0</span> км/ч
+        </div>
+    </div>
+</div>
+
+<div class="absolute top-4 right-4 hud-panel p-4 text-white">
+    <div class="text-xs text-gray-400 uppercase tracking-wider mb-2">Статус парковки</div>
+    <div id="status-badge" class="px-3 py-2 rounded text-sm font-bold bg-red-500/20 text-red-400 border border-red-500/30">
+        🚫 Не припарковано
+    </div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
+import { OrbitControls } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/controls/OrbitControls.js';
+
+// --- CONFIG ---
+const CAR_WIDTH = 1.8;
+const CAR_LENGTH = 4.4;
+const CAR_HEIGHT = 1.5;
+const WHEELBASE = 2.6;
+const MAX_STEER = 0.6; // radians (~34 degrees)
+const MAX_SPEED = 0.15;
+const ACCEL = 0.005;
+const FRICTION = 0.98;
+
+// --- STATE ---
+let scene, camera, renderer, controls;
+let car, carBody, wheels = [];
+let trajectoryLines = [];
+let radiusLines = [];
+let ghostCar;
+let showTrajectory = true;
+let showRadius = false;
+let showGhost = false;
+let mode = 'parallel'; // 'parallel' or 'perpendicular'
+let cameraMode = 'top';
+
+// Car physics state
+let carPos = new THREE.Vector3();
+let carAngle = 0;
+let speed = 0;
+let steerAngle = 0;
+let velocity = new THREE.Vector3();
+
+// Input
+const keys = { w: false, a: false, s: false, d: false, up: false, down: false, left: false, right: false };
+
+// --- INIT ---
+function init() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a1a2e);
+    scene.fog = new THREE.Fog(0x1a1a2e, 20, 60);
+
+    camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+    
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+    // Lights
+    const ambient = new THREE.AmbientLight(0xffffff, 0.4);
+    scene.add(ambient);
+
+    const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+    dir.position.set(10, 20, 10);
+    dir.castShadow = true;
+    dir.shadow.mapSize.width = 2048;
+    dir.shadow.mapSize.height = 2048;
+    dir.shadow.camera.near = 0.5;
+    dir.shadow.camera.far = 50;
+    dir.shadow.camera.left = -20;
+    dir.shadow.camera.right = 20;
+    dir.shadow.camera.top = 20;
+    dir.shadow.camera.bottom = -20;
+    scene.add(dir);
+
+    // Ground
+    const groundGeo = new THREE.PlaneGeometry(60, 60);
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.9 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    createParkingScene();
+    createCar();
+    createGhostCar();
+    createTrajectoryLines();
+    createRadiusVisualization();
+
+    setCamera('top');
+    resetPosition();
+
+    window.addEventListener('resize', onWindowResize);
+    window.addEventListener('keydown', (e) => handleKey(e, true));
+    window.addEventListener('keyup', (e) => handleKey(e, false));
+
+    animate();
+}
+
+function createParkingScene() {
+    // Clear old
+    const toRemove = [];
+    scene.traverse((child) => {
+        if (child.userData.isParkingElement) toRemove.push(child);
+    });
+    toRemove.forEach(c => scene.remove(c));
+
+    if (mode === 'parallel') {
+        createParallelParking();
+    } else {
+        createPerpendicularParking();
+    }
+}
+
+function createParallelParking() {
+    // Parking lines
+    const lineMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.3 });
+    const lineWidth = 0.12;
+    const spotLength = 5.5;
+    const spotWidth = 2.5;
+    const roadWidth = 6;
+
+    // Road
+    const roadGeo = new THREE.PlaneGeometry(30, roadWidth);
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.9 });
+    const road = new THREE.Mesh(roadGeo, roadMat);
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, 0.01, 0);
+    road.userData.isParkingElement = true;
+    scene.add(road);
+
+    // Parking spots (side of road)
+    for (let i = -2; i <= 2; i++) {
+        const x = i * (spotLength + 0.2);
+        
+        // Line markers
+        const line1 = new THREE.Mesh(new THREE.PlaneGeometry(lineWidth, spotWidth), lineMat);
+        line1.rotation.x = -Math.PI / 2;
+        line1.position.set(x - spotLength/2, 0.02, -roadWidth/2 - spotWidth/2);
+        line1.userData.isParkingElement = true;
+        scene.add(line1);
+
+        const line2 = new THREE.Mesh(new THREE.PlaneGeometry(lineWidth, spotWidth), lineMat);
+        line2.rotation.x = -Math.PI / 2;
+        line2.position.set(x + spotLength/2, 0.02, -roadWidth/2 - spotWidth/2);
+        line2.userData.isParkingElement = true;
+        scene.add(line2);
+
+        // Back line
+        const backLine = new THREE.Mesh(new THREE.PlaneGeometry(spotLength + lineWidth, lineWidth), lineMat);
+        backLine.rotation.x = -Math.PI / 2;
+        backLine.position.set(x, 0.02, -roadWidth/2 - spotWidth);
+        backLine.userData.isParkingElement = true;
+        scene.add(backLine);
+
+        // Curb
+        const curbGeo = new THREE.BoxGeometry(spotLength + 0.5, 0.15, 0.3);
+        const curbMat = new THREE.MeshStandardMaterial({ color: 0x888888 });
+        const curb = new THREE.Mesh(curbGeo, curbMat);
+        curb.position.set(x, 0.075, -roadWidth/2 - spotWidth - 0.15);
+        curb.userData.isParkingElement = true;
+        scene.add(curb);
+
+        // Target zone (middle spot)
+        if (i === 0) {
+            const zoneGeo = new THREE.PlaneGeometry(spotLength - 0.2, spotWidth - 0.2);
+            const zoneMat = new THREE.MeshStandardMaterial({ 
+                color: 0x22c55e, 
+                transparent: true, 
+                opacity: 0.15,
+                side: THREE.DoubleSide
+            });
+            const zone = new THREE.Mesh(zoneGeo, zoneMat);
+            zone.rotation.x = -Math.PI / 2;
+            zone.position.set(x, 0.03, -roadWidth/2 - spotWidth/2);
+            zone.userData.isParkingElement = true;
+            zone.userData.isTargetZone = true;
+            scene.add(zone);
+        }
+    }
+
+    // Obstacle cars (neighbors)
+    const carColors = [0x3b82f6, 0xef4444];
+    const positions = [-1, 1];
+    positions.forEach((side, idx) => {
+        const otherCar = createSimpleCar(carColors[idx]);
+        otherCar.position.set(side * (spotLength + 0.2), 0, -roadWidth/2 - spotWidth/2);
+        otherCar.userData.isParkingElement = true;
+        scene.add(otherCar);
+    });
+
+    // Poles (столбы) — from user's sketch
+    const poleGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.5, 16);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.3, roughness: 0.4 });
+    
+    // Add poles at the back of target spot
+    const polePositions = [
+        [-spotLength/2 + 0.2, -roadWidth/2 - spotWidth - 0.3],
+        [spotLength/2 - 0.2, -roadWidth/2 - spotWidth - 0.3]
+    ];
+    polePositions.forEach(([x, z]) => {
+        const pole = new THREE.Mesh(poleGeo, poleMat);
+        pole.position.set(x, 0.75, z);
+        pole.castShadow = true;
+        pole.userData.isParkingElement = true;
+        pole.userData.isObstacle = true;
+        scene.add(pole);
+    });
+}
+
+function createPerpendicularParking() {
+    const lineMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.3 });
+    const spotWidth = 2.5;
+    const spotDepth = 5.0;
+    const laneWidth = 6;
+
+    // Main lane
+    const laneGeo = new THREE.PlaneGeometry(30, laneWidth);
+    const laneMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+    const lane = new THREE.Mesh(laneGeo, laneMat);
+    lane.rotation.x = -Math.PI / 2;
+    lane.position.set(0, 0.01, laneWidth/2 + 1);
+    lane.userData.isParkingElement = true;
+    scene.add(lane);
+
+    // Parking spots (perpendicular)
+    for (let i = -2; i <= 2; i++) {
+        const x = i * (spotWidth + 0.1);
+        
+        // Side lines
+        const line1 = new THREE.Mesh(new THREE.PlaneGeometry(0.12, spotDepth), lineMat);
+        line1.rotation.x = -Math.PI / 2;
+        line1.position.set(x - spotWidth/2, 0.02, 1 + spotDepth/2);
+        line1.userData.isParkingElement = true;
+        scene.add(line1);
+
+        const line2 = new THREE.Mesh(new THREE.PlaneGeometry(0.12, spotDepth), lineMat);
+        line2.rotation.x = -Math.PI / 2;
+        line2.position.set(x + spotWidth/2, 0.02, 1 + spotDepth/2);
+        line2.userData.isParkingElement = true;
+        scene.add(line2);
+
+        // Back wall
+        const wallGeo = new THREE.BoxGeometry(spotWidth + 0.2, 0.2, 0.3);
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x666666 });
+        const wall = new THREE.Mesh(wallGeo, wallMat);
+        wall.position.set(x, 0.1, 1 + spotDepth);
+        wall.userData.isParkingElement = true;
+        wall.userData.isObstacle = true;
+        scene.add(wall);
+
+        // Target zone
+        if (i === 0) {
+            const zoneGeo = new THREE.PlaneGeometry(spotWidth - 0.2, spotDepth - 0.2);
+            const zoneMat = new THREE.MeshStandardMaterial({ 
+                color: 0x22c55e, 
+                transparent: true, 
+                opacity: 0.15 
+            });
+            const zone = new THREE.Mesh(zoneGeo, zoneMat);
+            zone.rotation.x = -Math.PI / 2;
+            zone.position.set(x, 0.03, 1 + spotDepth/2);
+            zone.userData.isParkingElement = true;
+            zone.userData.isTargetZone = true;
+            scene.add(zone);
+        }
+    }
+
+    // Poles at entrance to target spot
+    const poleGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.5, 16);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xfacc15 });
+    const polePositions = [
+        [-spotWidth/2 + 0.2, 1],
+        [spotWidth/2 - 0.2, 1]
+    ];
+    polePositions.forEach(([x, z]) => {
+        const pole = new THREE.Mesh(poleGeo, poleMat);
+        pole.position.set(x, 0.75, z);
+        pole.castShadow = true;
+        pole.userData.isParkingElement = true;
+        pole.userData.isObstacle = true;
+        scene.add(pole);
+    });
+}
+
+function createSimpleCar(color) {
+    const group = new THREE.Group();
+    
+    const bodyGeo = new THREE.BoxGeometry(CAR_WIDTH, CAR_HEIGHT * 0.6, CAR_LENGTH);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: color, metalness: 0.4, roughness: 0.3 });
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.position.y = CAR_HEIGHT * 0.4;
+    body.castShadow = true;
+    group.add(body);
+
+    // Cabin
+    const cabinGeo = new THREE.BoxGeometry(CAR_WIDTH * 0.85, CAR_HEIGHT * 0.4, CAR_LENGTH * 0.5);
+    const cabinMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.1 });
+    const cabin = new THREE.Mesh(cabinGeo, cabinMat);
+    cabin.position.y = CAR_HEIGHT * 0.85;
+    cabin.position.z = -0.2;
+    group.add(cabin);
+
+    // Wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.25, 16);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+    const wheelPositions = [
+        [-CAR_WIDTH/2 - 0.05, 0.35, CAR_LENGTH/2 - 0.8],
+        [CAR_WIDTH/2 + 0.05, 0.35, CAR_LENGTH/2 - 0.8],
+        [-CAR_WIDTH/2 - 0.05, 0.35, -CAR_LENGTH/2 + 0.8],
+        [CAR_WIDTH/2 + 0.05, 0.35, -CAR_LENGTH/2 + 0.8]
+    ];
+    wheelPositions.forEach(([x, y, z]) => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(x, y, z);
+        group.add(w);
+    });
+
+    return group;
+}
+
+function createCar() {
+    car = new THREE.Group();
+    
+    // Main body
+    const bodyGeo = new THREE.BoxGeometry(CAR_WIDTH, CAR_HEIGHT * 0.6, CAR_LENGTH);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.5, roughness: 0.2 });
+    carBody = new THREE.Mesh(bodyGeo, bodyMat);
+    carBody.position.y = CAR_HEIGHT * 0.4;
+    carBody.castShadow = true;
+    car.add(carBody);
+
+    // Cabin
+    const cabinGeo = new THREE.BoxGeometry(CAR_WIDTH * 0.85, CAR_HEIGHT * 0.4, CAR_LENGTH * 0.5);
+    const cabinMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.05, metalness: 0.1 });
+    const cabin = new THREE.Mesh(cabinGeo, cabinMat);
+    cabin.position.y = CAR_HEIGHT * 0.85;
+    cabin.position.z = -0.2;
+    car.add(cabin);
+
+    // Windshield
+    const windGeo = new THREE.PlaneGeometry(CAR_WIDTH * 0.8, CAR_HEIGHT * 0.3);
+    const windMat = new THREE.MeshStandardMaterial({ color: 0x87ceeb, transparent: true, opacity: 0.4, side: THREE.DoubleSide });
+    const windshield = new THREE.Mesh(windGeo, windMat);
+    windshield.position.set(0, CAR_HEIGHT * 0.8, CAR_LENGTH * 0.1);
+    windshield.rotation.x = -0.2;
+    car.add(windshield);
+
+    // Wheels (steerable)
+    const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.25, 16);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+    
+    const wheelPositions = [
+        { x: -CAR_WIDTH/2 - 0.05, y: 0.35, z: CAR_LENGTH/2 - 0.8, front: true },  // FL
+        { x: CAR_WIDTH/2 + 0.05, y: 0.35, z: CAR_LENGTH/2 - 0.8, front: true },   // FR
+        { x: -CAR_WIDTH/2 - 0.05, y: 0.35, z: -CAR_LENGTH/2 + 0.8, front: false }, // RL
+        { x: CAR_WIDTH/2 + 0.05, y: 0.35, z: -CAR_LENGTH/2 + 0.8, front: false }   // RR
+    ];
+
+    wheels = [];
+    wheelPositions.forEach((pos) => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(pos.x, pos.y, pos.z);
+        w.castShadow = true;
+        if (pos.front) {
+            w.userData.isFront = true;
+        }
+        car.add(w);
+        wheels.push(w);
+    });
+
+    // Headlights
+    const lightGeo = new THREE.SphereGeometry(0.15, 8, 8);
+    const lightMat = new THREE.MeshStandardMaterial({ color: 0xffffcc, emissive: 0xffffcc, emissiveIntensity: 0.5 });
+    const hl1 = new THREE.Mesh(lightGeo, lightMat);
+    hl1.position.set(-0.6, 0.6, CAR_LENGTH/2);
+    car.add(hl1);
+    const hl2 = new THREE.Mesh(lightGeo, lightMat);
+    hl2.position.set(0.6, 0.6, CAR_LENGTH/2);
+    car.add(hl2);
+
+    // Sensor lines (for parking assist)
+    const sensorMat = new THREE.LineBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.3 });
+    const sensorPoints = [];
+    for (let i = -3; i <= 3; i++) {
+        const angle = i * 0.15;
+        sensorPoints.push([
+            new THREE.Vector3(0, 0.3, CAR_LENGTH/2),
+            new THREE.Vector3(Math.sin(angle) * 3, 0.3, CAR_LENGTH/2 + Math.cos(angle) * 3)
+        ]);
+    }
+    sensorPoints.forEach(([start, end]) => {
+        const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
+        const line = new THREE.Line(geo, sensorMat);
+        line.userData.isSensor = true;
+        car.add(line);
+    });
+
+    scene.add(car);
+}
+
+function createGhostCar() {
+    ghostCar = createSimpleCar(0x22c55e);
+    const mat = ghostCar.children[0].material.clone();
+    mat.transparent = true;
+    mat.opacity = 0.3;
+    ghostCar.children[0].material = mat;
+    ghostCar.visible = false;
+    scene.add(ghostCar);
+}
+
+function createTrajectoryLines() {
+    const material = new THREE.LineBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.5 });
+    for (let i = 0; i < 3; i++) {
+        const geometry = new THREE.BufferGeometry();
+        const line = new THREE.Line(geometry, material);
+        line.userData.isTrajectory = true;
+        scene.add(line);
+        trajectoryLines.push(line);
+    }
+}
+
+function createRadiusVisualization() {
+    const material = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.4 });
+    const geometry = new THREE.BufferGeometry();
+    const line = new THREE.Line(geometry, material);
+    line.userData.isRadius = true;
+    scene.add(line);
+    radiusLines.push(line);
+}
+
+// --- PHYSICS & LOGIC ---
+
+function updatePhysics() {
+    // Steering input
+    let steerInput = 0;
+    if (keys.a || keys.left) steerInput -= 1;
+    if (keys.d || keys.right) steerInput += 1;
+
+    // Speed input
+    let accelInput = 0;
+    if (keys.w || keys.up) accelInput += 1;
+    if (keys.s || keys.down) accelInput -= 1;
+
+    // Update steering
+    const steerSpeed = 0.03;
+    if (steerInput !== 0) {
+        steerAngle += steerInput * steerSpeed;
+    } else {
+        // Auto-center when moving
+        if (Math.abs(speed) > 0.001) {
+            steerAngle *= 0.95;
+        }
+    }
+    steerAngle = Math.max(-MAX_STEER, Math.min(MAX_STEER, steerAngle));
+
+    // Update speed
+    if (accelInput !== 0) {
+        speed += accelInput * ACCEL;
+    } else {
+        speed *= FRICTION;
+    }
+    speed = Math.max(-MAX_SPEED * 0.6, Math.min(MAX_SPEED, speed));
+    if (Math.abs(speed) < 0.0001) speed = 0;
+
+    // Calculate turning
+    if (Math.abs(speed) > 0.001 && Math.abs(steerAngle) > 0.001) {
+        const turnRadius = WHEELBASE / Math.tan(steerAngle);
+        const angularVelocity = speed / turnRadius;
+        carAngle += angularVelocity;
+    }
+
+    // Update position
+    carPos.x += Math.sin(carAngle) * speed;
+    carPos.z += Math.cos(carAngle) * speed;
+
+    // Apply to mesh
+    car.position.copy(carPos);
+    car.rotation.y = carAngle;
+
+    // Update wheel rotation
+    wheels.forEach(w => {
+        if (w.userData.isFront) {
+            w.rotation.y = steerAngle;
+        }
+        // Rolling
+        w.rotation.x += speed / 0.35;
+    });
+
+    // Update UI
+    document.getElementById('steering-visual').style.transform = `rotate(${-steerAngle * 180 / Math.PI}deg)`;
+    document.getElementById('angle-display').textContent = Math.round((carAngle * 180 / Math.PI) % 360) + '°';
+    document.getElementById('speed-display').textContent = Math.round(Math.abs(speed) * 200);
+
+    // Update visualizations
+    updateTrajectory();
+    updateRadius();
+    updateGhost();
+    checkParkingStatus();
+    updateHints();
+}
+
+function updateTrajectory() {
+    if (!showTrajectory) {
+        trajectoryLines.forEach(l => l.visible = false);
+        return;
+    }
+    trajectoryLines.forEach(l => l.visible = true);
+
+    // Calculate future path based on current steer
+    const steps = 50;
+    const points = [];
+    
+    // Center of rotation
+    if (Math.abs(steerAngle) > 0.01) {
+        const turnRadius = WHEELBASE / Math.tan(steerAngle);
+        const centerX = carPos.x - Math.cos(carAngle) * turnRadius;
+        const centerZ = carPos.z + Math.sin(carAngle) * turnRadius;
+        
+        // Draw arc from current position
+        const currentAngle = Math.atan2(carPos.x - centerX, carPos.z - centerZ);
+        const direction = Math.sign(steerAngle) * Math.sign(speed);
+        
+        const arcPoints = [];
+        for (let i = 0; i <= steps; i++) {
+            const a = currentAngle + (i / steps) * 0.5 * direction;
+            arcPoints.push(new THREE.Vector3(
+                centerX + Math.sin(a) * Math.abs(turnRadius),
+                0.1,
+                centerZ + Math.cos(a) * Math.abs(turnRadius)
+            ));
+        }
+        trajectoryLines[0].geometry.setFromPoints(arcPoints);
+    } else {
+        // Straight line
+        const endX = carPos.x + Math.sin(carAngle) * 5;
+        const endZ = carPos.z + Math.cos(carAngle) * 5;
+        trajectoryLines[0].geometry.setFromPoints([
+            new THREE.Vector3(carPos.x, 0.1, carPos.z),
+            new THREE.Vector3(endX, 0.1, endZ)
+        ]);
+    }
+
+    // Rear wheel path (for reverse parking)
+    const rearOffset = CAR_LENGTH / 2 - 0.8;
+    const rearX = carPos.x - Math.sin(carAngle) * rearOffset;
+    const rearZ = carPos.z - Math.cos(carAngle) * rearOffset;
+    
+    if (Math.abs(steerAngle) > 0.01) {
+        const turnRadius = WHEELBASE / Math.tan(steerAngle);
+        const innerRadius = Math.abs(turnRadius) - CAR_WIDTH / 2;
+        const outerRadius = Math.abs(turnRadius) + CAR_WIDTH / 2;
+        
+        const centerX = rearX - Math.cos(carAngle) * turnRadius;
+        const centerZ = rearZ + Math.sin(carAngle) * turnRadius;
+        const currentAngle = Math.atan2(rearX - centerX, rearZ - centerZ);
+        const direction = Math.sign(steerAngle) * Math.sign(speed);
+
+        const innerPoints = [];
+        const outerPoints = [];
+        for (let i = 0; i <= steps; i++) {
+            const a = currentAngle + (i / steps) * 0.5 * direction;
+            innerPoints.push(new THREE.Vector3(
+                centerX + Math.sin(a) * innerRadius,
+                0.1,
+                centerZ + Math.cos(a) * innerRadius
+            ));
+            outerPoints.push(new THREE.Vector3(
+                centerX + Math.sin(a) * outerRadius,
+                0.1,
+                centerZ + Math.cos(a) * outerRadius
+            ));
+        }
+        trajectoryLines[1].geometry.setFromPoints(innerPoints);
+        trajectoryLines[2].geometry.setFromPoints(outerPoints);
+    } else {
+        const endX = rearX + Math.sin(carAngle) * 5;
+        const endZ = rearZ + Math.cos(carAngle) * 5;
+        trajectoryLines[1].geometry.setFromPoints([
+            new THREE.Vector3(rearX - CAR_WIDTH/2, 0.1, rearZ),
+            new THREE.Vector3(endX - CAR_WIDTH/2, 0.1, endZ)
+        ]);
+        trajectoryLines[2].geometry.setFromPoints([
+            new THREE.Vector3(rearX + CAR_WIDTH/2, 0.1, rearZ),
+            new THREE.Vector3(endX + CAR_WIDTH/2, 0.1, endZ)
+        ]);
+    }
+}
+
+function updateRadius() {
+    if (!showRadius || Math.abs(steerAngle) < 0.01) {
+        radiusLines.forEach(l => l.visible = false);
+        return;
+    }
+    radiusLines.forEach(l => l.visible = true);
+
+    const turnRadius = WHEELBASE / Math.tan(steerAngle);
+    const centerX = carPos.x - Math.cos(carAngle) * turnRadius;
+    const centerZ = carPos.z + Math.sin(carAngle) * turnRadius;
+
+    // Draw circle
+    const points = [];
+    const segments = 64;
+    for (let i = 0; i <= segments; i++) {
+        const a = (i / segments) * Math.PI * 2;
+        points.push(new THREE.Vector3(
+            centerX + Math.sin(a) * Math.abs(turnRadius),
+            0.1,
+            centerZ + Math.cos(a) * Math.abs(turnRadius)
+        ));
+    }
+    radiusLines[0].geometry.setFromPoints(points);
+}
+
+function updateGhost() {
+    if (!showGhost) {
+        ghostCar.visible = false;
+        return;
+    }
+    ghostCar.visible = true;
+    
+    // Ideal position based on mode
+    if (mode === 'parallel') {
+        ghostCar.position.set(0, 0, -3.5);
+        ghostCar.rotation.y = 0;
+    } else {
+        ghostCar.position.set(0, 0, 3.5);
+        ghostCar.rotation.y = 0;
+    }
+}
+
+function checkParkingStatus() {
+    let targetZone = null;
+    scene.traverse((child) => {
+        if (child.userData.isTargetZone) targetZone = child;
+    });
+
+    if (!targetZone) return;
+
+    const targetPos = targetZone.position.clone();
+    const dist = carPos.distanceTo(targetPos);
+    const angleDiff = Math.abs(carAngle % (Math.PI * 2));
+    const normalizedAngle = angleDiff > Math.PI ? Math.PI * 2 - angleDiff : angleDiff;
+
+    let isParked = false;
+    if (mode === 'parallel') {
+        isParked = dist < 1.5 && normalizedAngle < 0.2;
+    } else {
+        isParked = dist < 1.0 && (normalizedAngle < 0.2 || normalizedAngle > Math.PI * 2 - 0.2);
+    }
+
+    const badge = document.getElementById('status-badge');
+    if (isParked) {
+        badge.className = 'px-3 py-2 rounded text-sm font-bold bg-green-500/20 text-green-400 border border-green-500/30';
+        badge.innerHTML = '✅ Идеально припарковано!';
+    } else if (dist < 3) {
+        badge.className = 'px-3 py-2 rounded text-sm font-bold bg-yellow-500/20 text-yellow-400 border border-yellow-500/30';
+        badge.innerHTML = '⚠️ Рядом с целью';
+    } else {
+        badge.className = 'px-3 py-2 rounded text-sm font-bold bg-red-500/20 text-red-400 border border-red-500/30';
+        badge.innerHTML = '🚫 Не припарковано';
+    }
+}
+
+function updateHints() {
+    const hintEl = document.getElementById('hint-text');
+    
+    if (mode === 'parallel') {
+        const distToStart = Math.abs(carPos.z - 0);
+        if (distToStart > 2 && Math.abs(carPos.x) < 2) {
+            hintEl.innerHTML = '1️⃣ <b>Выровняйтесь</b> с соседним авто (бампер в бампер). Затем крутите руль <b>до упора</b> вправо и включите задний ход (↓).';
+        } else if (speed < 0 && Math.abs(steerAngle) > 0.4) {
+            hintEl.innerHTML = '2️⃣ Двигайтесь <b>назад</b> до тех пор, пока машина не встанет под углом <b>~45°</b>. Следите за задним бампером — не заденьте столб!';
+        } else if (speed < 0 && Math.abs(steerAngle) < 0.2 && Math.abs(carAngle) > 0.3) {
+            hintEl.innerHTML = '3️⃣ Теперь <b>выпрямите руль</b> и продолжайте движение назад, пока не окажетесь в центре парковочного места.';
+        } else if (Math.abs(carPos.x) < 1 && Math.abs(carPos.z + 3.5) < 1) {
+            hintEl.innerHTML = '4️⃣ Подкрутите руль в <b>левую сторону</b>, чтобы выровнять машину параллельно линии. Готово!';
+        } else {
+            hintEl.innerHTML = 'Выровняйтесь с соседним автомобилем. Затем крутите руль до упора вправо и двигайтесь назад до тех пор, пока машина не станет под углом ~45°. После этого выпрямите руль и продолжайте движение назад.';
+        }
+    } else {
+        if (carPos.z > 2 && Math.abs(carPos.x) < 2) {
+            hintEl.innerHTML = '1️⃣ Подъедьте к линии парковки, оставив <b>1–1.5 метра</b> до бордюра. Ваш бампер должен быть на уровне середины соседних машин.';
+        } else if (speed > 0 && Math.abs(steerAngle) > 0.4) {
+            hintEl.innerHTML = '2️⃣ Крутите руль <b>до упора</b> и двигайтесь вперед. Следите за передним углом — не заденьте столб!';
+        } else if (Math.abs(carPos.z - 3.5) < 2 && Math.abs(carAngle) < 0.3) {
+            hintEl.innerHTML = '3️⃣ Когда машина встанет прямо — <b>остановитесь</b>. Если нужно, подкорректируйте положение задним ходом.';
+        } else {
+            hintEl.innerHTML = 'Для перпендикулярной парковки подъедьте к линии, крутите руль до упора и заезжайте вперед. Следите за углом и расстоянием до столбов по бокам.';
+        }
+    }
+}
+
+// --- CAMERA ---
+function updateCamera() {
+    if (cameraMode === 'top') {
+        camera.position.set(carPos.x, 15, carPos.z + 8);
+        camera.lookAt(carPos.x, 0, carPos.z);
+    } else if (cameraMode === 'follow') {
+        const offset = new THREE.Vector3(0, 5, -8);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), carAngle);
+        camera.position.copy(carPos).add(offset);
+        camera.lookAt(carPos.x, 0, carPos.z + 2);
+    } else if (cameraMode === 'side') {
+        camera.position.set(carPos.x + 10, 3, carPos.z);
+        camera.lookAt(carPos.x, 0, carPos.z);
+    }
+}
+
+// --- INPUT ---
+function handleKey(e, pressed) {
+    const k = e.key.toLowerCase();
+    if (k === 'w' || k === 'ц') keys.w = pressed;
+    if (k === 'a' || k === 'ф') keys.a = pressed;
+    if (k === 's' || k === 'ы') keys.s = pressed;
+    if (k === 'd' || k === 'в') keys.d = pressed;
+    if (k === 'arrowup') keys.up = pressed;
+    if (k === 'arrowdown') keys.down = pressed;
+    if (k === 'arrowleft') keys.left = pressed;
+    if (k === 'arrowright') keys.right = pressed;
+    if (k === 'r' && pressed) resetPosition();
+}
+
+function resetPosition() {
+    if (mode === 'parallel') {
+        carPos.set(0, 0, 4);
+        carAngle = 0;
+    } else {
+        carPos.set(0, 0, 8);
+        carAngle = 0;
+    }
+    speed = 0;
+    steerAngle = 0;
+}
+
+// --- GLOBAL FUNCTIONS ---
+window.setMode = (m) => {
+    mode = m;
+    document.getElementById('btn-parallel').className = m === 'parallel' ? 
+        'px-3 py-1.5 rounded text-sm bg-blue-600 hover:bg-blue-500 transition' : 
+        'px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition';
+    document.getElementById('btn-perpendicular').className = m === 'perpendicular' ? 
+        'px-3 py-1.5 rounded text-sm bg-blue-600 hover:bg-blue-500 transition' : 
+        'px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition';
+    createParkingScene();
+    resetPosition();
+};
+
+window.setCamera = (mode) => {
+    cameraMode = mode;
+};
+
+window.toggleTrajectory = () => {
+    showTrajectory = !showTrajectory;
+    document.getElementById('btn-traj').className = showTrajectory ? 
+        'px-3 py-1.5 rounded text-sm bg-green-600 hover:bg-green-500 transition' : 
+        'px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition';
+};
+
+window.toggleRadius = () => {
+    showRadius = !showRadius;
+    document.getElementById('btn-radius').className = showRadius ? 
+        'px-3 py-1.5 rounded text-sm bg-green-600 hover:bg-green-500 transition' : 
+        'px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition';
+};
+
+window.toggleGhost = () => {
+    showGhost = !showGhost;
+    document.getElementById('btn-ghost').className = showGhost ? 
+        'px-3 py-1.5 rounded text-sm bg-green-600 hover:bg-green-500 transition' : 
+        'px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition';
+};
+
+function onWindowResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+    updatePhysics();
+    updateCamera();
+    renderer.render(scene, camera);
+}
+
+init();
+</script>
+</body>
+</html>

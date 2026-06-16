@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cinematic Parking Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a2e; font-family: 'Segoe UI', sans-serif; }
+        #canvas-container { width: 100vw; height: 100vh; }
+        .hud-panel {
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 12px;
+        }
+        .key-cap {
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #fff;
+            display: inline-block;
+            min-width: 28px;
+            text-align: center;
+        }
+    </style>
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+    </script>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<div class="absolute top-4 left-4 hud-panel p-4 text-white max-w-sm">
+    <h1 class="text-xl font-bold mb-2 text-blue-400">🚗 Parking Sim</h1>
+    <p class="text-xs text-gray-400 mb-3">Task 1: Cannon-es RaycastVehicle Foundation</p>
+    <div class="text-sm text-gray-300 space-y-1">
+        <div><span class="key-cap">W</span> / <span class="key-cap">↑</span> — throttle</div>
+        <div><span class="key-cap">S</span> / <span class="key-cap">↓</span> — brake / reverse</div>
+        <div><span class="key-cap">A</span> / <span class="key-cap">←</span> — steer left</div>
+        <div><span class="key-cap">D</span> / <span class="key-cap">→</span> — steer right</div>
+        <div><span class="key-cap">R</span> — reset</div>
+    </div>
+    <div class="mt-3 text-xs text-gray-500">
+        Speed: <span id="speed-display" class="text-green-400 font-mono">0</span> km/h
+    </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
