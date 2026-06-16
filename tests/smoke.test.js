@@ -51,7 +51,7 @@ test('holding W moves the car forward', async ({ page }) => {
     expect(endX - startX).toBeGreaterThan(1.5);
 });
 
-test('pressing R resets the car position', async ({ page }) => {
+test('pressing R resets the car to parallel start position', async ({ page }) => {
     await waitForApp(page);
 
     // Drive forward a bit
@@ -64,7 +64,7 @@ test('pressing R resets the car position', async ({ page }) => {
         return { x: body.position.x, z: body.position.z, v: body.velocity.length() };
     });
 
-    expect(Math.abs(beforeReset.x) + Math.abs(beforeReset.z)).toBeGreaterThan(0.5);
+    expect(Math.abs(beforeReset.x) + Math.abs(beforeReset.z - 6)).toBeGreaterThan(0.5);
 
     await page.keyboard.press('r');
     await page.waitForTimeout(1200);
@@ -75,6 +75,103 @@ test('pressing R resets the car position', async ({ page }) => {
     });
 
     expect(Math.abs(afterReset.x)).toBeLessThan(0.1);
-    expect(Math.abs(afterReset.z)).toBeLessThan(0.1);
+    expect(Math.abs(afterReset.z - 6)).toBeLessThan(0.1);
     expect(afterReset.v).toBeLessThan(0.1);
+});
+
+test('switching to perpendicular mode creates a visible target zone', async ({ page }) => {
+    await waitForApp(page);
+
+    await page.click('#btn-perpendicular');
+    await page.waitForTimeout(1000);
+
+    const targetZoneInfo = await page.evaluate(() => {
+        const parkingScene = window.app.parkingScene;
+        if (!parkingScene || !parkingScene.targetZone) return null;
+        const tz = parkingScene.targetZone;
+        return {
+            isTargetZone: tz.userData.isTargetZone === true,
+            visible: tz.visible,
+            geometryWidth: tz.geometry.parameters.width,
+            geometryHeight: tz.geometry.parameters.height,
+        };
+    });
+
+    expect(targetZoneInfo).not.toBeNull();
+    expect(targetZoneInfo.isTargetZone).toBe(true);
+    expect(targetZoneInfo.visible).toBe(true);
+    expect(targetZoneInfo.geometryWidth).toBeCloseTo(2.3, 5);
+    expect(targetZoneInfo.geometryHeight).toBeCloseTo(4.8, 5);
+});
+
+test('pressing R in perpendicular mode resets the car to perpendicular start position', async ({ page }) => {
+    await waitForApp(page);
+
+    await page.click('#btn-perpendicular');
+    await page.waitForTimeout(1000);
+
+    // Drive forward a bit
+    await page.keyboard.down('w');
+    await page.waitForTimeout(1000);
+    await page.keyboard.up('w');
+
+    await page.keyboard.press('r');
+    await page.waitForTimeout(1200);
+
+    const afterReset = await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        return { x: body.position.x, z: body.position.z, v: body.velocity.length() };
+    });
+
+    expect(Math.abs(afterReset.x)).toBeLessThan(0.1);
+    expect(Math.abs(afterReset.z - 10)).toBeLessThan(0.1);
+    expect(afterReset.v).toBeLessThan(0.1);
+});
+
+test('switching modes 3 times does not duplicate parking scene meshes', async ({ page }) => {
+    await waitForApp(page);
+
+    const initialCount = await page.evaluate(() => window.app.scene.getScene().children.length);
+
+    await page.click('#btn-perpendicular');
+    await page.waitForTimeout(500);
+    await page.click('#btn-parallel');
+    await page.waitForTimeout(500);
+    await page.click('#btn-perpendicular');
+    await page.waitForTimeout(500);
+
+    const finalCount = await page.evaluate(() => window.app.scene.getScene().children.length);
+    const duplicates = await page.evaluate(() => {
+        return window.app.scene.getScene().children.filter(o => o.userData.isParkingElement).length;
+    });
+
+    expect(Math.abs(finalCount - initialCount)).toBeLessThan(5);
+    expect(duplicates).toBeLessThan(30);
+});
+
+test('driving into a parked car reduces speed due to collision', async ({ page }) => {
+    await waitForApp(page);
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        // Place the car in front of the left parallel parked car, facing it
+        body.position.set(-6, 1.0, -3.2);
+        body.quaternion.setFromEuler(0, -Math.PI / 2, 0);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+
+    await page.waitForTimeout(300);
+
+    const speedBefore = await page.evaluate(() => window.app.vehicle.getCurrentSpeedKmh());
+
+    await page.keyboard.down('w');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('w');
+
+    const speedAfter = await page.evaluate(() => window.app.vehicle.getCurrentSpeedKmh());
+
+    // After hitting a kinematic parked car the car should slow dramatically
+    expect(speedAfter).toBeLessThan(Math.max(speedBefore, 5));
 });

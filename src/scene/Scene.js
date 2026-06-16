@@ -81,6 +81,14 @@ export class Scene {
         this.scene.add(object);
     }
 
+    addToScene(object) {
+        this.scene.add(object);
+    }
+
+    getScene() {
+        return this.scene;
+    }
+
     setCameraTarget(position, quaternion) {
         // Smoothly follow the car from behind and above
         const offset = new THREE.Vector3(-8, 5, 0);

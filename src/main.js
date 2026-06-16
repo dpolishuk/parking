@@ -4,6 +4,8 @@ import { Vehicle } from './physics/Vehicle.js';
 import { KeyboardInput } from './input/KeyboardInput.js';
 import { CarMesh } from './scene/CarMesh.js';
 import { Scene } from './scene/Scene.js';
+import { ParkingScene } from './scene/ParkingScene.js';
+import { ParkingJudge } from './game/ParkingJudge.js';
 
 // Constants
 const MAX_ACCUMULATED_TIME = 0.25;
@@ -16,14 +18,22 @@ class App {
         this.input = new KeyboardInput();
         this.world = new World();
         this.scene = new Scene();
-        this.vehicle = new Vehicle(this.world, { x: 0, y: 1.0, z: 0 });
+        this.vehicle = new Vehicle(this.world, { x: 0, y: 1.0, z: 6 });
         this.carMesh = new CarMesh();
+        this.parkingScene = new ParkingScene(this.scene.getScene(), this.world);
+        this.parkingJudge = new ParkingJudge(this.scene.getScene());
 
         this.scene.add(this.carMesh.getMesh());
+
+        // Default mode
+        this.parkingScene.build('parallel');
+        this.vehicle.setMode('parallel');
+        this.vehicle.reset();
 
         this.speedDisplay = document.getElementById('speed-display');
 
         this.setupResize();
+        this.setupModeSwitch();
         this.loop();
     }
 
@@ -31,6 +41,39 @@ class App {
         window.addEventListener('resize', () => {
             this.scene.resize(window.innerWidth, window.innerHeight);
         });
+    }
+
+    setupModeSwitch() {
+        window.setMode = (mode) => {
+            if (mode !== 'parallel' && mode !== 'perpendicular') return;
+
+            this.parkingScene.build(mode);
+            this.vehicle.setMode(mode);
+            this.vehicle.reset();
+
+            // Update judge target zone reference
+            this.parkingJudge.refreshTargetZone(this.scene.getScene());
+
+            // Toggle button active classes
+            const btnParallel = document.getElementById('btn-parallel');
+            const btnPerpendicular = document.getElementById('btn-perpendicular');
+            const activeClass = 'bg-blue-600 hover:bg-blue-500';
+            const inactiveClass = 'bg-gray-700 hover:bg-gray-600';
+
+            if (btnParallel && btnPerpendicular) {
+                if (mode === 'parallel') {
+                    btnParallel.classList.remove(...inactiveClass.split(' '));
+                    btnParallel.classList.add(...activeClass.split(' '));
+                    btnPerpendicular.classList.remove(...activeClass.split(' '));
+                    btnPerpendicular.classList.add(...inactiveClass.split(' '));
+                } else {
+                    btnPerpendicular.classList.remove(...inactiveClass.split(' '));
+                    btnPerpendicular.classList.add(...activeClass.split(' '));
+                    btnParallel.classList.remove(...activeClass.split(' '));
+                    btnParallel.classList.add(...inactiveClass.split(' '));
+                }
+            }
+        };
     }
 
     loop() {
@@ -85,6 +128,9 @@ class App {
             chassisBody.quaternion.w
         );
         this.scene.setCameraTarget(position, quaternion);
+
+        // Update judge (informational only in this task)
+        this.parkingJudge.update(position, quaternion);
 
         // Update HUD
         if (this.speedDisplay) {

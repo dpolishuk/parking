@@ -1,6 +1,11 @@
 import * as CANNON from 'cannon-es';
 
 // Constants
+const MODE_STARTS = {
+    parallel: { position: { x: 0, y: 1.0, z: 6 }, quaternion: new CANNON.Quaternion(0, 0, 0, 1) },
+    perpendicular: { position: { x: 0, y: 1.0, z: 10 }, quaternion: new CANNON.Quaternion(0, 0, 0, 1) },
+};
+
 export const CHASSIS_WIDTH = 1.8;
 export const CHASSIS_HEIGHT = 1.5;
 export const CHASSIS_LENGTH = 4.4;
@@ -102,6 +107,15 @@ export class Vehicle {
             ...wheelOptions,
             chassisConnectionPointLocal: new CANNON.Vec3(-wheelBase / 2, -0.2, -trackWidth / 2),
         });
+    }
+
+    setMode(mode) {
+        const start = MODE_STARTS[mode];
+        if (!start) {
+            throw new Error(`Unknown vehicle mode: ${mode}`);
+        }
+        this.startPosition = { ...start.position };
+        this.startQuaternion = start.quaternion.clone();
     }
 
     setThrottle(value) {

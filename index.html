@@ -43,7 +43,14 @@
 
 <div class="absolute top-4 left-4 hud-panel p-4 text-white max-w-sm">
     <h1 class="text-xl font-bold mb-2 text-blue-400">🚗 Parking Sim</h1>
-    <p class="text-xs text-gray-400 mb-3">Task 1: Cannon-es RaycastVehicle Foundation</p>
+    <p class="text-xs text-gray-400 mb-3">Task 2: Parallel and Perpendicular Parking Scenes</p>
+    <div class="mb-3">
+        <label class="text-xs text-gray-400 uppercase tracking-wider">Режим парковки</label>
+        <div class="flex gap-2 mt-1">
+            <button onclick="setMode('parallel')" id="btn-parallel" class="px-3 py-1.5 rounded text-sm bg-blue-600 hover:bg-blue-500 transition">Parallel</button>
+            <button onclick="setMode('perpendicular')" id="btn-perpendicular" class="px-3 py-1.5 rounded text-sm bg-gray-700 hover:bg-gray-600 transition">Perpendicular</button>
+        </div>
+    </div>
     <div class="text-sm text-gray-300 space-y-1">
         <div><span class="key-cap">W</span> / <span class="key-cap">↑</span> — throttle</div>
         <div><span class="key-cap">S</span> / <span class="key-cap">↓</span> — brake / reverse</div>
