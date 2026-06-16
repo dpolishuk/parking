@@ -209,3 +209,76 @@ test('car GLTF model is loaded, visible, and has clearcoat PBR paint', async ({ 
     expect(modelInfo.hasClearcoat).toBe(true);
     expect(modelInfo.hasLowRoughness).toBe(true);
 });
+
+test('parking success shows Parked badge in parallel mode', async ({ page }) => {
+    await waitForApp(page);
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -4.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+
+    await page.waitForTimeout(800);
+
+    const badgeText = await page.locator('#status-badge').textContent();
+    expect(badgeText).toContain('Parked');
+});
+
+test('driving into a pole marks collision', async ({ page }) => {
+    await waitForApp(page);
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(-3.5, 1.0, -5.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+
+    await page.waitForTimeout(300);
+
+    await page.keyboard.down('w');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('w');
+
+    const hasCollision = await page.evaluate(() => window.app.parkingJudge.hasCollision());
+    expect(hasCollision).toBe(true);
+});
+
+test('badge transitions through Not parked, Near target, and Parked', async ({ page }) => {
+    await waitForApp(page);
+
+    const notParkedText = await page.locator('#status-badge').textContent();
+    expect(notParkedText).toContain('Not parked');
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -2.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+    await page.waitForTimeout(500);
+
+    const nearText = await page.locator('#status-badge').textContent();
+    expect(nearText).toContain('Near target');
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -4.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+    await page.waitForTimeout(500);
+
+    const parkedText = await page.locator('#status-badge').textContent();
+    expect(parkedText).toContain('Parked');
+});

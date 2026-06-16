@@ -6,6 +6,7 @@ import { CarModel } from './scene/CarModel.js';
 import { Scene } from './scene/Scene.js';
 import { ParkingScene } from './scene/ParkingScene.js';
 import { ParkingJudge } from './game/ParkingJudge.js';
+import { HUD } from './ui/HUD.js';
 
 // Constants
 const MAX_ACCUMULATED_TIME = 0.25;
@@ -21,9 +22,8 @@ class App {
         this.vehicle = new Vehicle(this.world, { x: 0, y: 1.0, z: 6 });
         this.carModel = new CarModel();
         this.parkingScene = new ParkingScene(this.scene.getScene(), this.world);
-        this.parkingJudge = new ParkingJudge(this.scene.getScene());
-
-        this.speedDisplay = document.getElementById('speed-display');
+        this.parkingJudge = new ParkingJudge(this.parkingScene, this.vehicle, this.world);
+        this.hud = new HUD(this.vehicle);
 
         this.setupResize();
         this.setupModeSwitch();
@@ -42,7 +42,7 @@ class App {
         this.vehicle.setMode('parallel');
         this.vehicle.reset();
 
-        this.parkingJudge.refreshTargetZone(this.scene.getScene());
+        this.parkingJudge.refreshTargetZone();
 
         this.loop();
     }
@@ -62,7 +62,7 @@ class App {
             this.vehicle.reset();
 
             // Update judge target zone reference
-            this.parkingJudge.refreshTargetZone(this.scene.getScene());
+            this.parkingJudge.refreshTargetZone();
 
             // Toggle button active classes
             const btnParallel = document.getElementById('btn-parallel');
@@ -98,6 +98,10 @@ class App {
             this.accumulator -= FIXED_DT;
         }
 
+        // Update game state and UI in the render/UI layer
+        this.parkingJudge.update(dt);
+        this.hud.update(this.parkingJudge);
+
         // Render
         this.updateVisuals();
         this.scene.render();
@@ -108,6 +112,7 @@ class App {
 
         if (input.reset) {
             this.vehicle.reset();
+            this.parkingJudge.clearCollisions();
         }
 
         // S: brake and reverse; W: throttle forward
@@ -138,14 +143,6 @@ class App {
             chassisBody.quaternion.w
         );
         this.scene.setCameraTarget(position, quaternion);
-
-        // Update judge (informational only in this task)
-        this.parkingJudge.update(position, quaternion);
-
-        // Update HUD
-        if (this.speedDisplay) {
-            this.speedDisplay.textContent = Math.round(this.vehicle.getCurrentSpeedKmh());
-        }
     }
 }
 
