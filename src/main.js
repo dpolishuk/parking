@@ -6,6 +6,7 @@ import { CarModel } from './scene/CarModel.js';
 import { Scene } from './scene/Scene.js';
 import { ParkingScene } from './scene/ParkingScene.js';
 import { ParkingJudge } from './game/ParkingJudge.js';
+import { GameState } from './game/GameState.js';
 import { HUD } from './ui/HUD.js';
 
 // Constants
@@ -24,6 +25,8 @@ class App {
         this.parkingScene = new ParkingScene(this.scene.getScene(), this.world);
         this.parkingJudge = new ParkingJudge(this.parkingScene, this.vehicle, this.world);
         this.hud = new HUD(this.vehicle);
+        this.gameState = new GameState(this.hud);
+        this.wasParked = false;
 
         this.setupResize();
         this.setupModeSwitch();
@@ -43,6 +46,7 @@ class App {
         this.vehicle.reset();
 
         this.parkingJudge.refreshTargetZone();
+        this.gameState.startAttempt('parallel');
 
         this.loop();
     }
@@ -63,6 +67,8 @@ class App {
 
             // Update judge target zone reference
             this.parkingJudge.refreshTargetZone();
+            this.gameState.startAttempt(mode);
+            this.wasParked = false;
 
             // Toggle button active classes
             const btnParallel = document.getElementById('btn-parallel');
@@ -100,7 +106,15 @@ class App {
 
         // Update game state and UI in the render/UI layer
         this.parkingJudge.update(dt);
+        const input = this.input.getInput();
+        this.gameState.update(this.parkingJudge, input, dt);
         this.hud.update(this.parkingJudge);
+
+        const parked = this.parkingJudge.isParked();
+        if (parked && !this.wasParked) {
+            this.gameState.finishAttempt(this.parkingJudge);
+        }
+        this.wasParked = parked;
 
         // Render
         this.updateVisuals();
@@ -113,6 +127,8 @@ class App {
         if (input.reset) {
             this.vehicle.reset();
             this.parkingJudge.clearCollisions();
+            this.gameState.startAttempt(this.gameState.mode);
+            this.wasParked = false;
         }
 
         // S: brake and reverse; W: throttle forward

@@ -282,3 +282,127 @@ test('badge transitions through Not parked, Near target, and Parked', async ({ p
     const parkedText = await page.locator('#status-badge').textContent();
     expect(parkedText).toContain('Parked');
 });
+
+test('parallel parking success shows a positive score', async ({ page }) => {
+    await waitForApp(page);
+
+    await page.keyboard.press('r');
+    await page.waitForTimeout(800);
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -4.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+
+    await expect(page.locator('#status-badge')).toContainText('Parked', { timeout: 3000 });
+    await expect(page.locator('#score-panel')).toBeVisible({ timeout: 3000 });
+
+    const scoreText = await page.locator('#score-panel').textContent();
+    const match = scoreText.match(/(\d+)/);
+    expect(match).not.toBeNull();
+    const score = parseInt(match[1], 10);
+    expect(score).toBeGreaterThan(0);
+});
+
+test('parking after a collision scores lower than a clean park', async ({ page }) => {
+    await waitForApp(page);
+
+    // Cause a collision first, then park cleanly after the collision window clears.
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(-3.5, 1.0, -5.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+    await page.waitForTimeout(300);
+
+    await page.keyboard.down('w');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('w');
+
+    const hadCollision = await page.evaluate(() => window.app.parkingJudge.getTotalCollisions() > 0);
+    expect(hadCollision).toBe(true);
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -4.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+
+    await expect(page.locator('#status-badge')).toContainText('Parked', { timeout: 5000 });
+    await expect(page.locator('#score-panel')).toBeVisible({ timeout: 5000 });
+
+    const collisionScoreText = await page.locator('#score-panel').textContent();
+    const collisionScore = parseInt(collisionScoreText.match(/(\d+)/)[1], 10);
+
+    // Reset and perform a collision-free park.
+    await page.keyboard.press('r');
+    await page.waitForTimeout(800);
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -4.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+
+    await expect(page.locator('#score-panel')).toBeVisible({ timeout: 3000 });
+    const cleanScoreText = await page.locator('#score-panel').textContent();
+    const cleanScore = parseInt(cleanScoreText.match(/(\d+)/)[1], 10);
+
+    expect(collisionScore).toBeLessThan(cleanScore);
+});
+
+test('tutorial hint progresses through parallel parking phases', async ({ page }) => {
+    await waitForApp(page);
+
+    const initialHint = await page.locator('#hint-panel').textContent();
+    expect(initialHint.toLowerCase()).toContain('align');
+
+    // Move near the target zone and steer/reverse to trigger a later phase.
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -2.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+    await page.waitForTimeout(300);
+
+    await page.keyboard.down('s');
+    await page.keyboard.down('d');
+    await page.waitForTimeout(1200);
+    await page.keyboard.up('s');
+    await page.keyboard.up('d');
+    await page.waitForTimeout(300);
+
+    const midHint = await page.locator('#hint-panel').textContent();
+    expect(midHint.toLowerCase()).not.toContain('align');
+
+    // Teleport into a near-target, straight orientation to trigger straighten/center.
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -3.8);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+    await page.waitForTimeout(800);
+
+    const lateHint = await page.locator('#hint-panel').textContent();
+    expect(lateHint.toLowerCase()).not.toContain('align');
+    expect(lateHint.toLowerCase()).toContain('straighten');
+});
