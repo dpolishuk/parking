@@ -8,6 +8,8 @@ import { ParkingScene } from './scene/ParkingScene.js';
 import { ParkingJudge } from './game/ParkingJudge.js';
 import { GameState } from './game/GameState.js';
 import { HUD } from './ui/HUD.js';
+import { ReplayRecorder } from './game/ReplayRecorder.js';
+import { ReplayPlayer } from './game/ReplayPlayer.js';
 
 // Constants
 const MAX_ACCUMULATED_TIME = 0.25;
@@ -22,14 +24,18 @@ class App {
         this.scene = new Scene();
         this.vehicle = new Vehicle(this.world, { x: 0, y: 1.0, z: 6 });
         this.carModel = new CarModel();
+        this.ghostCarModel = new CarModel();
         this.parkingScene = new ParkingScene(this.scene.getScene(), this.world);
         this.parkingJudge = new ParkingJudge(this.parkingScene, this.vehicle, this.world);
         this.hud = new HUD(this.vehicle);
         this.gameState = new GameState(this.hud);
+        this.replayRecorder = new ReplayRecorder();
+        this.replayPlayer = new ReplayPlayer(this.scene, this.ghostCarModel);
         this.wasParked = false;
 
         this.setupResize();
         this.setupModeSwitch();
+        this.setupReplayToggle();
 
         // Load the car model before starting the simulation loop.
         this.init();
@@ -37,8 +43,12 @@ class App {
 
     async init() {
         this.scene.logModelLoading();
-        await this.carModel.load();
+        await Promise.all([this.carModel.load(), this.ghostCarModel.load()]);
         this.scene.add(this.carModel.getMesh());
+
+        this.ghostCarModel.makeGhostly();
+        this.ghostCarModel.setVisible(false);
+        this.scene.add(this.ghostCarModel.getMesh());
 
         // Default mode
         this.parkingScene.build('parallel');
@@ -47,6 +57,7 @@ class App {
 
         this.parkingJudge.refreshTargetZone();
         this.gameState.startAttempt('parallel');
+        this.replayRecorder.start();
 
         this.loop();
     }
@@ -61,6 +72,7 @@ class App {
         window.setMode = (mode) => {
             if (mode !== 'parallel' && mode !== 'perpendicular') return;
 
+            this.stopReplay();
             this.parkingScene.build(mode);
             this.vehicle.setMode(mode);
             this.vehicle.reset();
@@ -68,6 +80,8 @@ class App {
             // Update judge target zone reference
             this.parkingJudge.refreshTargetZone();
             this.gameState.startAttempt(mode);
+            this.replayRecorder.clear();
+            this.replayRecorder.start();
             this.wasParked = false;
 
             // Toggle button active classes
@@ -92,17 +106,52 @@ class App {
         };
     }
 
+    setupReplayToggle() {
+        window.toggleReplay = () => {
+            if (this.replayPlayer.isPlaying()) {
+                this.stopReplay();
+            } else {
+                const recording = this.replayRecorder.getRecording();
+                if (recording.length > 0) {
+                    this.startReplay(recording);
+                }
+            }
+        };
+    }
+
+    startReplay(recording) {
+        this.replayPlayer.play(recording);
+        this.carModel.setVisible(false);
+        this.ghostCarModel.setVisible(true);
+        this.hud.setReplayActive(true);
+    }
+
+    stopReplay() {
+        this.replayPlayer.stop();
+        this.carModel.setVisible(true);
+        this.ghostCarModel.setVisible(false);
+        this.hud.setReplayActive(false);
+    }
+
     loop() {
         requestAnimationFrame(() => this.loop());
 
         const dt = Math.min(this.clock.getDelta(), MAX_ACCUMULATED_TIME);
         this.accumulator += dt;
 
-        // Fixed timestep physics
-        while (this.accumulator >= FIXED_DT) {
-            this.updatePhysics(FIXED_DT);
-            this.accumulator -= FIXED_DT;
+        // Fixed timestep physics (only when not in replay)
+        if (!this.replayPlayer.isPlaying()) {
+            while (this.accumulator >= FIXED_DT) {
+                this.updatePhysics(FIXED_DT);
+                this.accumulator -= FIXED_DT;
+            }
+        } else {
+            // During replay, consume accumulated time without stepping physics.
+            this.accumulator = 0;
         }
+
+        // Update replay playback in the render layer (visual-only, no physics).
+        this.replayPlayer.update(dt);
 
         // Update game state and UI in the render/UI layer
         this.parkingJudge.update(dt);
@@ -112,6 +161,7 @@ class App {
 
         const parked = this.parkingJudge.isParked();
         if (parked && !this.wasParked) {
+            this.replayRecorder.stop();
             this.gameState.finishAttempt(this.parkingJudge);
         }
         this.wasParked = parked;
@@ -128,6 +178,9 @@ class App {
             this.vehicle.reset();
             this.parkingJudge.clearCollisions();
             this.gameState.startAttempt(this.gameState.mode);
+            this.replayRecorder.clear();
+            this.replayRecorder.start();
+            this.stopReplay();
             this.wasParked = false;
         }
 
@@ -139,9 +192,21 @@ class App {
         this.vehicle.update(dt);
 
         this.world.step(dt);
+
+        // Record the current physics state at a fixed timestep.
+        this.replayRecorder.record(
+            this.vehicle.getChassisBody(),
+            this.vehicle.getVehicle(),
+            dt
+        );
     }
 
     updateVisuals() {
+        if (this.replayPlayer.isPlaying()) {
+            // Ghost car and cinematic camera are driven by the replay player.
+            return;
+        }
+
         const chassisBody = this.vehicle.getChassisBody();
         const vehicle = this.vehicle.getVehicle();
 

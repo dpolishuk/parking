@@ -406,3 +406,97 @@ test('tutorial hint progresses through parallel parking phases', async ({ page }
     expect(lateHint.toLowerCase()).not.toContain('align');
     expect(lateHint.toLowerCase()).toContain('straighten');
 });
+
+test('recording is captured after a successful park', async ({ page }) => {
+    await waitForApp(page);
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -4.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+
+    await expect(page.locator('#status-badge')).toContainText('Parked', { timeout: 3000 });
+
+    const recordingLength = await page.evaluate(() => {
+        return window.app.replayRecorder ? window.app.replayRecorder.getRecording().length : 0;
+    });
+    expect(recordingLength).toBeGreaterThan(0);
+});
+
+test('replay button toggles replay mode and hides live car', async ({ page }) => {
+    await waitForApp(page);
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -4.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+
+    await expect(page.locator('#status-badge')).toContainText('Parked', { timeout: 3000 });
+
+    await page.click('#btn-replay');
+    await page.waitForTimeout(500);
+
+    const replayState = await page.evaluate(() => {
+        return {
+            isPlaying: window.app.replayPlayer ? window.app.replayPlayer.isPlaying() : false,
+            liveCarVisible: window.app.carModel ? window.app.carModel.getMesh().visible : true,
+        };
+    });
+    expect(replayState.isPlaying).toBe(true);
+    expect(replayState.liveCarVisible).toBe(false);
+});
+
+test('ghost car is visible and translucent during replay', async ({ page }) => {
+    await waitForApp(page);
+
+    await page.evaluate(() => {
+        const body = window.app.vehicle.getChassisBody();
+        body.position.set(0, 1.0, -4.5);
+        body.quaternion.set(0, 0, 0, 1);
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+    });
+
+    await expect(page.locator('#status-badge')).toContainText('Parked', { timeout: 3000 });
+
+    await page.click('#btn-replay');
+    await page.waitForTimeout(500);
+
+    const ghostInfo = await page.evaluate(() => {
+        const ghost = window.app.ghostCarModel;
+        if (!ghost) return null;
+        const root = ghost.getMesh();
+        const meshes = [];
+        root.traverse((obj) => {
+            if (obj.isMesh && obj.material) {
+                meshes.push({
+                    transparent: obj.material.transparent,
+                    opacity: obj.material.opacity,
+                    emissive: obj.material.emissive ? obj.material.emissive.getHex() : null,
+                });
+            }
+        });
+        return {
+            visible: root.visible,
+            hasChildren: root.children.length > 0,
+            meshCount: meshes.length,
+            isTranslucent: meshes.some((m) => m.opacity < 1.0 || m.transparent),
+            isEmissive: meshes.some((m) => m.emissive !== null && m.emissive !== 0),
+        };
+    });
+
+    expect(ghostInfo).not.toBeNull();
+    expect(ghostInfo.visible).toBe(true);
+    expect(ghostInfo.hasChildren).toBe(true);
+    expect(ghostInfo.meshCount).toBeGreaterThan(0);
+    expect(ghostInfo.isTranslucent).toBe(true);
+});

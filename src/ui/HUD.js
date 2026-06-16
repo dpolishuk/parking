@@ -6,11 +6,19 @@ export class HUD {
         this.hintPanel = document.getElementById('hint-panel');
         this.scorePanel = document.getElementById('score-panel');
         this.timerPanel = document.getElementById('timer-panel');
+        this.replayPanel = document.getElementById('replay-panel');
+        this.replayActive = false;
     }
 
     update(judge) {
         this.updateBadge(judge.getStatus());
         this.updateSpeed();
+    }
+
+    setReplayActive(active) {
+        this.replayActive = active;
+        this._syncReplayPanel();
+        this._syncPanels();
     }
 
     setHint(html) {
@@ -29,8 +37,9 @@ export class HUD {
     }
 
     showScorePanel(visible) {
+        this.scorePanelVisible = visible;
         if (!this.scorePanel) return;
-        this.scorePanel.style.display = visible ? 'block' : 'none';
+        this.scorePanel.style.display = (visible && !this.replayActive) ? 'block' : 'none';
     }
 
     updateBadge(status) {
@@ -40,22 +49,27 @@ export class HUD {
         let text = '🚫 Not parked';
         let colorClasses = 'bg-red-500/20 text-red-400 border-red-500/30';
 
-        switch (status) {
-            case 'collision':
-                text = '💥 Collision';
-                colorClasses = 'bg-red-900/40 text-red-500 border-red-900/50';
-                break;
-            case 'parked':
-                text = '✅ Parked';
-                colorClasses = 'bg-green-500/20 text-green-400 border-green-500/30';
-                break;
-            case 'near_target':
-                text = '⚠️ Near target';
-                colorClasses = 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30';
-                break;
-            default:
-                // not_parked defaults above
-                break;
+        if (this.replayActive) {
+            text = '🔁 Replay';
+            colorClasses = 'bg-purple-500/20 text-purple-400 border-purple-500/30';
+        } else {
+            switch (status) {
+                case 'collision':
+                    text = '💥 Collision';
+                    colorClasses = 'bg-red-900/40 text-red-500 border-red-900/50';
+                    break;
+                case 'parked':
+                    text = '✅ Parked';
+                    colorClasses = 'bg-green-500/20 text-green-400 border-green-500/30';
+                    break;
+                case 'near_target':
+                    text = '⚠️ Near target';
+                    colorClasses = 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30';
+                    break;
+                default:
+                    // not_parked defaults above
+                    break;
+            }
         }
 
         this.badge.textContent = text;
@@ -65,5 +79,16 @@ export class HUD {
     updateSpeed() {
         if (!this.speedDisplay) return;
         this.speedDisplay.textContent = Math.round(this.vehicle.getCurrentSpeedKmh());
+    }
+
+    _syncReplayPanel() {
+        if (!this.replayPanel) return;
+        this.replayPanel.style.display = this.replayActive ? 'block' : 'none';
+    }
+
+    _syncPanels() {
+        if (!this.replayActive) return;
+        if (this.hintPanel) this.hintPanel.style.display = 'none';
+        if (this.scorePanel) this.scorePanel.style.display = 'none';
     }
 }

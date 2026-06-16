@@ -168,6 +168,19 @@ export class CarModel {
         this.mesh.visible = visible;
     }
 
+    makeGhostly() {
+        this.mesh.traverse((child) => {
+            if (child.isMesh && child.material) {
+                const material = child.material.clone();
+                material.transparent = true;
+                material.opacity = 0.5;
+                material.emissive = new THREE.Color(0x00aaff);
+                material.emissiveIntensity = 0.4;
+                child.material = material;
+            }
+        });
+    }
+
     getMesh() {
         return this.mesh;
     }
