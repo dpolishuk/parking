@@ -85,6 +85,10 @@ export class Scene {
         this.scene.add(object);
     }
 
+    logModelLoading() {
+        console.log('Loading car model...');
+    }
+
     getScene() {
         return this.scene;
     }

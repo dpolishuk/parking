@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { World, FIXED_DT } from './physics/World.js';
 import { Vehicle } from './physics/Vehicle.js';
 import { KeyboardInput } from './input/KeyboardInput.js';
-import { CarMesh } from './scene/CarMesh.js';
+import { CarModel } from './scene/CarModel.js';
 import { Scene } from './scene/Scene.js';
 import { ParkingScene } from './scene/ParkingScene.js';
 import { ParkingJudge } from './game/ParkingJudge.js';
@@ -19,21 +19,31 @@ class App {
         this.world = new World();
         this.scene = new Scene();
         this.vehicle = new Vehicle(this.world, { x: 0, y: 1.0, z: 6 });
-        this.carMesh = new CarMesh();
+        this.carModel = new CarModel();
         this.parkingScene = new ParkingScene(this.scene.getScene(), this.world);
         this.parkingJudge = new ParkingJudge(this.scene.getScene());
 
-        this.scene.add(this.carMesh.getMesh());
+        this.speedDisplay = document.getElementById('speed-display');
+
+        this.setupResize();
+        this.setupModeSwitch();
+
+        // Load the car model before starting the simulation loop.
+        this.init();
+    }
+
+    async init() {
+        this.scene.logModelLoading();
+        await this.carModel.load();
+        this.scene.add(this.carModel.getMesh());
 
         // Default mode
         this.parkingScene.build('parallel');
         this.vehicle.setMode('parallel');
         this.vehicle.reset();
 
-        this.speedDisplay = document.getElementById('speed-display');
+        this.parkingJudge.refreshTargetZone(this.scene.getScene());
 
-        this.setupResize();
-        this.setupModeSwitch();
         this.loop();
     }
 
@@ -114,7 +124,7 @@ class App {
         const chassisBody = this.vehicle.getChassisBody();
         const vehicle = this.vehicle.getVehicle();
 
-        this.carMesh.update(chassisBody, vehicle);
+        this.carModel.update(chassisBody, vehicle);
 
         const position = new THREE.Vector3(
             chassisBody.position.x,

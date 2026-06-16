@@ -175,3 +175,37 @@ test('driving into a parked car reduces speed due to collision', async ({ page }
     // After hitting a kinematic parked car the car should slow dramatically
     expect(speedAfter).toBeLessThan(Math.max(speedBefore, 5));
 });
+
+test('car GLTF model is loaded, visible, and has clearcoat PBR paint', async ({ page }) => {
+    await waitForApp(page);
+
+    const modelInfo = await page.evaluate(() => {
+        if (!window.app || !window.app.carModel) return null;
+        const root = window.app.carModel.getMesh();
+        const meshes = [];
+        root.traverse((obj) => {
+            if (obj.isMesh && obj.material) {
+                meshes.push({
+                    name: obj.name,
+                    materialType: obj.material.type,
+                    clearcoat: obj.material.clearcoat,
+                    roughness: obj.material.roughness,
+                });
+            }
+        });
+        return {
+            rootVisible: root.visible,
+            rootHasChildren: root.children.length > 0,
+            meshCount: meshes.length,
+            hasClearcoat: meshes.some((m) => m.clearcoat >= 0.8),
+            hasLowRoughness: meshes.some((m) => m.roughness <= 0.3),
+        };
+    });
+
+    expect(modelInfo).not.toBeNull();
+    expect(modelInfo.rootVisible).toBe(true);
+    expect(modelInfo.rootHasChildren).toBe(true);
+    expect(modelInfo.meshCount).toBeGreaterThan(0);
+    expect(modelInfo.hasClearcoat).toBe(true);
+    expect(modelInfo.hasLowRoughness).toBe(true);
+});
