@@ -210,8 +210,8 @@ export class DiagramRenderer {
                 const isFront = key.startsWith('f');
                 const position = positions[key];
                 const rotation = isFront
-                    ? pose.yaw + steering[key]
-                    : pose.yaw;
+                    ? -(pose.yaw + steering[key])
+                    : -pose.yaw;
 
                 const markerGroup = createSvgElement('g', {
                     transform: `translate(${position.x.toFixed(3)}, ${(-position.z).toFixed(3)}) rotate(${(rotation * 180 / Math.PI).toFixed(3)})`,

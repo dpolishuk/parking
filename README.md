@@ -33,6 +33,7 @@ server automatically.
 ├── lessons.html            # Interactive lesson viewer page
 ├── src/
 │   ├── main.js             # Simulator bootstrap
+│   ├── vehicleConfig.js    # Shared WHEELBASE / TRACK_WIDTH constants
 │   ├── input/
 │   │   └── KeyboardInput.js
 │   ├── physics/
@@ -47,9 +48,14 @@ server automatically.
 │       ├── svgUtils.js     # Shared SVG transform helpers
 │       ├── diagramRenderer.js
 │       ├── diagramAnimator.js
+│       ├── ackermannTracks.js
+│       ├── TireTrailManager.js
 │       ├── PracticeScene.js
 │       └── CameraPresets.js
 ├── tests/
+│   ├── ackermannTracks.test.js
+│   ├── kinematicPath.test.js
+│   ├── tireTrail.test.js
 │   ├── smoke.test.js       # Main simulator smoke tests
 │   └── lessons.test.js     # Lesson viewer tests
 └── tools/

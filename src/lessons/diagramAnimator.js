@@ -169,8 +169,8 @@ export class DiagramAnimator {
         if (!this.carGroup || !this.carGroup.frontWheels) return;
 
         const steering = computeAckermannSteering(curvature, WHEELBASE, TRACK_WIDTH);
-        const leftAngle = steering.fl * 180 / Math.PI;
-        const rightAngle = steering.fr * 180 / Math.PI;
+        const leftAngle = -steering.fl * 180 / Math.PI;
+        const rightAngle = -steering.fr * 180 / Math.PI;
 
         // frontWheels order matches the createCartoonCar definition: fl, fr.
         if (this.carGroup.frontWheels[0]) {
