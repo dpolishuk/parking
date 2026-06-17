@@ -93,7 +93,17 @@ class App {
     }
 }
 
-// Bootstrap when DOM is ready
+// Bootstrap when DOM is ready. The full App object is not exposed on window;
+// a narrow test API is installed for use by the smoke tests.
 document.addEventListener('DOMContentLoaded', () => {
-    window.app = new App();
+    const app = new App();
+    window.__appTestApi = {
+        isReady: () => true,
+        getChassisY: () => app.vehicle.getChassisBody().position.y,
+        getChassisPosition: () => ({
+            x: app.vehicle.getChassisBody().position.x,
+            z: app.vehicle.getChassisBody().position.z,
+        }),
+        getChassisSpeedKmh: () => app.vehicle.getCurrentSpeedKmh(),
+    };
 });

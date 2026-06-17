@@ -150,6 +150,13 @@ export class Vehicle {
         this.vehicle.updateVehicle(dt);
     }
 
+    setStartPose(pose) {
+        this.startPosition.x = pose.x ?? 0;
+        this.startPosition.y = pose.y ?? 1.0;
+        this.startPosition.z = pose.z ?? 0;
+        this.startQuaternion.setFromEuler(0, pose.yaw ?? 0, 0);
+    }
+
     reset() {
         // Reset chassis transform and velocities
         this.chassisBody.position.set(this.startPosition.x, this.startPosition.y, this.startPosition.z);
