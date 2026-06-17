@@ -59,3 +59,62 @@ test('index links to lessons', async ({ page }) => {
     const link = page.locator('a[href="lessons.html"]');
     await expect(link).toHaveCount(1);
 });
+
+test('cartoon car SVG element exists after selecting a case', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+    const car = page.locator('[data-testid="cartoon-car"]');
+    await expect(car).toHaveCount(1);
+});
+
+test('clicking Play advances the animation', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    const phaseIndex = await page.evaluate(() => window.lessonsApp.animator.phaseIndex);
+    expect(phaseIndex).toBe(0);
+
+    await page.click('button[data-testid="play-button"]');
+    await page.waitForFunction(() => window.lessonsApp.animator.phaseIndex > 0, null, { timeout: 5000 });
+
+    const advancedPhase = await page.evaluate(() => window.lessonsApp.animator.phaseIndex);
+    expect(advancedPhase).toBeGreaterThan(0);
+});
+
+test('seeking to a phase updates the caption', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="perpendicular"]');
+
+    await page.click('button[data-testid="next-button"]');
+    await page.waitForTimeout(100);
+
+    const caption = await page.locator('#lesson-caption').textContent();
+    expect(caption).toContain('Turn into the space');
+});
+
+test('scrubber has the correct number of phases', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="angle"]');
+
+    const scrubber = page.locator('input[data-testid="phase-scrubber"]');
+    await expect(scrubber).toHaveCount(1);
+    const max = await scrubber.evaluate(el => parseInt(el.max, 10));
+    expect(max).toBe(2);
+});
+
+test('switching cases resets to the first phase', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+    await page.click('button[data-testid="next-button"]');
+    await page.waitForTimeout(100);
+
+    let phaseIndex = await page.evaluate(() => window.lessonsApp.animator.phaseIndex);
+    expect(phaseIndex).toBe(1);
+
+    await page.click('button[data-case="perpendicular"]');
+    phaseIndex = await page.evaluate(() => window.lessonsApp.animator.phaseIndex);
+    expect(phaseIndex).toBe(0);
+
+    const caption = await page.locator('#lesson-caption').textContent();
+    expect(caption).toContain('Position beside the spot');
+});

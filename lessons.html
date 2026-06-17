@@ -35,11 +35,24 @@
 </div>
 
 <div class="flex-1 flex overflow-hidden px-4 pb-4 gap-4">
-    <div class="flex-1 hud-panel p-4 flex flex-col">
+    <div class="flex-[2] hud-panel p-4 flex flex-col min-w-0">
         <h2 id="lesson-title" class="text-lg font-semibold mb-2 text-green-400">Select a lesson</h2>
-        <div id="diagram-container" class="flex-1 rounded-lg bg-black/20 border border-white/10 min-h-0"></div>
+        <div id="diagram-container" class="flex-1 rounded-lg bg-black/20 border border-white/10 min-h-0 relative"></div>
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" data-testid="play-button" class="px-3 py-1.5 rounded-md bg-green-600 hover:bg-green-500 text-white text-sm font-medium transition-colors">Play</button>
+            <button type="button" data-testid="pause-button" class="px-3 py-1.5 rounded-md bg-yellow-600 hover:bg-yellow-500 text-white text-sm font-medium transition-colors">Pause</button>
+            <button type="button" data-testid="rewind-button" class="px-3 py-1.5 rounded-md bg-gray-600 hover:bg-gray-500 text-white text-sm font-medium transition-colors">Rewind</button>
+            <button type="button" data-testid="previous-button" class="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors">Previous</button>
+            <button type="button" data-testid="next-button" class="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors">Next</button>
+            <input type="range" data-testid="phase-scrubber" min="0" max="0" value="0" step="1" class="w-32 accent-blue-500" />
+        </div>
+        <p id="lesson-caption" class="mt-2 text-sm text-gray-200 min-h-[1.25rem]"></p>
     </div>
-    <div id="practice-container" class="flex-1 hud-panel p-4 rounded-lg border border-white/10 min-h-0"></div>
+    <div class="flex-1 hud-panel p-4 flex flex-col min-w-0">
+        <h3 class="text-md font-semibold mb-2 text-blue-300">Phases</h3>
+        <ul id="phase-list" class="space-y-2 text-sm text-gray-300 overflow-y-auto"></ul>
+        <div id="practice-container" class="flex-1 mt-4 rounded-lg border border-white/10 min-h-0 bg-black/10"></div>
+    </div>
 </div>
 
 <script type="module" src="src/lessons/main.js"></script>

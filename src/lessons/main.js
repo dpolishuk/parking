@@ -1,15 +1,29 @@
 import { LESSONS } from './lessonData.js';
+import { DiagramRenderer } from './diagramRenderer.js';
+import { DiagramAnimator } from './diagramAnimator.js';
 
 export class LessonsApp {
     constructor() {
         this.diagramContainer = document.getElementById('diagram-container');
         this.practiceContainer = document.getElementById('practice-container');
         this.titleEl = document.getElementById('lesson-title');
+        this.captionEl = document.getElementById('lesson-caption');
+        this.phaseListEl = document.getElementById('phase-list');
         this.selectorEl = document.getElementById('case-selector');
         this.activeCase = null;
+        this.renderer = null;
+        this.animator = null;
+
+        this.playButton = document.querySelector('[data-testid="play-button"]');
+        this.pauseButton = document.querySelector('[data-testid="pause-button"]');
+        this.rewindButton = document.querySelector('[data-testid="rewind-button"]');
+        this.previousButton = document.querySelector('[data-testid="previous-button"]');
+        this.nextButton = document.querySelector('[data-testid="next-button"]');
+        this.scrubberEl = document.querySelector('[data-testid="phase-scrubber"]');
 
         this.validateContainers();
         this.renderSelector();
+        this.wireControls();
     }
 
     validateContainers() {
@@ -18,6 +32,12 @@ export class LessonsApp {
         }
         if (!this.practiceContainer) {
             console.error('Missing #practice-container element');
+        }
+        if (!this.captionEl) {
+            console.error('Missing #lesson-caption element');
+        }
+        if (!this.phaseListEl) {
+            console.error('Missing #phase-list element');
         }
     }
 
@@ -76,6 +96,24 @@ export class LessonsApp {
         }
     }
 
+    wireControls() {
+        if (this.playButton) {
+            this.playButton.addEventListener('click', () => this.animator?.play());
+        }
+        if (this.pauseButton) {
+            this.pauseButton.addEventListener('click', () => this.animator?.pause());
+        }
+        if (this.rewindButton) {
+            this.rewindButton.addEventListener('click', () => this.animator?.rewind());
+        }
+        if (this.previousButton) {
+            this.previousButton.addEventListener('click', () => this.animator?.prevPhase());
+        }
+        if (this.nextButton) {
+            this.nextButton.addEventListener('click', () => this.animator?.nextPhase());
+        }
+    }
+
     selectCase(key) {
         if (this.activeCase === key) return;
 
@@ -94,6 +132,36 @@ export class LessonsApp {
 
         const normalizedPhases = lesson.phases.map(phase => this.normalizePhase(phase));
         console.log('Lesson phases:', normalizedPhases);
+
+        this.renderDiagram(key, { ...lesson, phases: normalizedPhases });
+    }
+
+    renderDiagram(key, lesson) {
+        if (!this.diagramContainer) {
+            console.error('Cannot render diagram: missing container');
+            return;
+        }
+
+        if (this.animator) {
+            this.animator.pause();
+            this.animator = null;
+        }
+
+        this.renderer = new DiagramRenderer(this.diagramContainer, key, lesson);
+        const { svg, carGroup } = this.renderer.render() ?? {};
+
+        if (!svg || !carGroup) {
+            console.error('Diagram rendering failed');
+            return;
+        }
+
+        this.animator = new DiagramAnimator(
+            carGroup,
+            this.captionEl,
+            this.phaseListEl,
+            this.scrubberEl,
+            lesson
+        );
     }
 }
 
