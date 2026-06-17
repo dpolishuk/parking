@@ -8,7 +8,7 @@ export default defineConfig({
     workers: 1,
     reporter: 'list',
     use: {
-        baseURL: 'http://localhost:8000',
+        baseURL: 'http://127.0.0.1:8001',
         trace: 'on-first-retry',
     },
     projects: [

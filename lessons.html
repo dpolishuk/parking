@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Parking Lessons</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a2e; font-family: 'Segoe UI', sans-serif; }
+        .hud-panel {
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 12px;
+        }
+    </style>
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+    </script>
+</head>
+<body class="text-white h-screen w-screen flex flex-col">
+
+<div class="p-4 flex items-center justify-between hud-panel m-4">
+    <div class="flex items-center gap-4">
+        <h1 class="text-xl font-bold text-blue-400">Parking Lessons</h1>
+        <a href="index.html" class="text-sm text-gray-300 hover:text-white underline">← Back to simulator</a>
+    </div>
+    <div id="case-selector" data-testid="case-selector" class="flex gap-2"></div>
+</div>
+
+<div class="flex-1 flex overflow-hidden px-4 pb-4 gap-4">
+    <div class="flex-[2] hud-panel p-4 flex flex-col min-w-0">
+        <h2 id="lesson-title" class="text-lg font-semibold mb-2 text-green-400">Select a lesson</h2>
+        <div id="diagram-container" class="flex-1 rounded-lg bg-black/20 border border-white/10 min-h-0 relative"></div>
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" data-testid="play-button" class="px-3 py-1.5 rounded-md bg-green-600 hover:bg-green-500 text-white text-sm font-medium transition-colors">Play</button>
+            <button type="button" data-testid="pause-button" class="px-3 py-1.5 rounded-md bg-yellow-600 hover:bg-yellow-500 text-white text-sm font-medium transition-colors">Pause</button>
+            <button type="button" data-testid="rewind-button" class="px-3 py-1.5 rounded-md bg-gray-600 hover:bg-gray-500 text-white text-sm font-medium transition-colors">Rewind</button>
+            <button type="button" data-testid="previous-button" class="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors">Previous</button>
+            <button type="button" data-testid="next-button" class="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors">Next</button>
+            <input type="range" data-testid="phase-scrubber" min="0" max="0" value="0" step="1" class="w-32 accent-blue-500" />
+        </div>
+        <p id="lesson-caption" class="mt-2 text-sm text-gray-200 min-h-[1.25rem]"></p>
+    </div>
+    <div class="flex-1 hud-panel p-4 flex flex-col min-w-0">
+        <h3 class="text-md font-semibold mb-2 text-blue-300">Phases</h3>
+        <ul id="phase-list" class="space-y-2 text-sm text-gray-300 overflow-y-auto"></ul>
+        <div class="mt-4">
+            <h3 class="text-md font-semibold mb-2 text-blue-300">Practice</h3>
+            <div class="flex flex-wrap gap-2 mb-2">
+                <button type="button" data-testid="camera-top" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Top-down</button>
+                <button type="button" data-testid="camera-side" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Side</button>
+                <button type="button" data-testid="camera-driver" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Driver POV</button>
+                <button type="button" data-testid="practice-reset" class="px-2 py-1 rounded-md bg-red-600 hover:bg-red-500 text-white text-xs font-medium transition-colors">Reset car</button>
+            </div>
+        </div>
+        <div id="practice-container" class="flex-1 mt-2 rounded-lg border border-white/10 min-h-[16rem] bg-black/10"></div>
+    </div>
+</div>
+
+<script type="module" src="src/lessons/main.js"></script>
+</body>
+</html>
