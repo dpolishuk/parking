@@ -3,6 +3,13 @@ import { DiagramRenderer } from './diagramRenderer.js';
 import { DiagramAnimator } from './diagramAnimator.js';
 import { PracticeScene } from './PracticeScene.js';
 import { computeKinematicPath } from './kinematicPath.js';
+import {
+    WHEELBASE,
+    TRACK_WIDTH,
+    computeWheelPositions,
+    computeAckermannSteering,
+    computeWheelTracks,
+} from './ackermannTracks.js';
 
 /**
  * Main application controller for the parking lessons page.
@@ -261,6 +268,11 @@ export class LessonsApp {
             getPracticeCameraName: () => this.practiceScene?.cameraName ?? null,
             resetPracticeCar: () => this.practiceScene?.reset(),
             computeKinematicPath: (start, target, steps) => computeKinematicPath(start, target, steps),
+            getWheelbase: () => WHEELBASE,
+            getTrackWidth: () => TRACK_WIDTH,
+            computeWheelPositions: (pose, wheelbase, trackWidth) => computeWheelPositions(pose, wheelbase, trackWidth),
+            computeAckermannSteering: (curvature, wheelbase, trackWidth) => computeAckermannSteering(curvature, wheelbase, trackWidth),
+            computeWheelTracks: (poses, wheelbase, trackWidth) => computeWheelTracks(poses, wheelbase, trackWidth),
         };
     }
 }

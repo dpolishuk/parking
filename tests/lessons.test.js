@@ -58,6 +58,13 @@ test('cartoon car SVG element exists after selecting a case', async ({ page }) =
     await expect(car).toHaveCount(1);
 });
 
+test('wheel track polylines render after selecting a case', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+    const tracks = page.locator('[data-testid="wheel-track"]');
+    await expect(tracks).toHaveCount(4);
+});
+
 test('clicking Play advances the animation', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');

@@ -1,5 +1,11 @@
 import { poseToSvgTransform } from './svgUtils.js';
 import { computeKinematicPath } from './kinematicPath.js';
+import {
+    WHEELBASE,
+    TRACK_WIDTH,
+    computeWheelPositions,
+    computeWheelTracks,
+} from './ackermannTracks.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -13,7 +19,7 @@ function createSvgElement(tag, attrs = {}) {
 
 /**
  * Renders the SVG diagram for a parking lesson, including road markings,
- * the ideal path, reference cars, and the animated cartoon car.
+ * the ideal path, reference cars, wheel tracks, and the animated cartoon car.
  */
 export class DiagramRenderer {
     constructor(container, lessonKey, lesson) {
@@ -49,8 +55,11 @@ export class DiagramRenderer {
         // Road markings
         this.renderRoadMarkings(svg);
 
-        // Ideal path
+        // Ideal path (centerline)
         this.renderPath(svg);
+
+        // Wheel tracks derived from Ackermann geometry
+        this.renderWheelTracks(svg);
 
         // Target zone and reference cars
         this.renderReferenceCars(svg);
@@ -105,6 +114,91 @@ export class DiagramRenderer {
             opacity: '0.8',
         });
         svg.appendChild(path);
+    }
+
+    renderWheelTracks(svg) {
+        const phases = this.lesson.phases;
+        if (phases.length < 2) return;
+
+        const poses = [];
+        for (let i = 0; i < phases.length - 1; i++) {
+            const segment = computeKinematicPath(phases[i].carPose, phases[i + 1].carPose, 20);
+            // Avoid duplicating the shared phase pose between segments.
+            if (i === 0) {
+                poses.push(...segment);
+            } else {
+                poses.push(...segment.slice(1));
+            }
+        }
+
+        if (poses.length === 0) return;
+
+        const tracks = computeWheelTracks(poses, WHEELBASE, TRACK_WIDTH);
+
+        const frontGroup = createSvgElement('g', { 'data-testid': 'wheel-track-group' });
+        const rearGroup = createSvgElement('g', { 'data-testid': 'wheel-track-group' });
+
+        for (const [key, points] of Object.entries(tracks)) {
+            const isFront = key.startsWith('f');
+            const pointsAttr = points
+                .map(p => `${p.x.toFixed(3)},${(-p.z).toFixed(3)}`)
+                .join(' ');
+
+            const polyline = createSvgElement('polyline', {
+                points: pointsAttr,
+                fill: 'none',
+                stroke: isFront ? '#f97316' : '#22d3ee',
+                'stroke-width': '0.08',
+                opacity: '0.75',
+                'data-testid': 'wheel-track',
+            });
+
+            if (isFront) {
+                frontGroup.appendChild(polyline);
+            } else {
+                rearGroup.appendChild(polyline);
+            }
+        }
+
+        svg.appendChild(frontGroup);
+        svg.appendChild(rearGroup);
+
+        // Small wheel markers at each phase pose.
+        this.renderWheelMarkers(svg, phases.map(p => p.carPose));
+    }
+
+    renderWheelMarkers(svg, poses) {
+        const group = createSvgElement('g', { 'data-testid': 'wheel-marker-group' });
+        const halfL = WHEELBASE / 2;
+        const halfW = TRACK_WIDTH / 2;
+
+        const localOffsets = [
+            { x: -halfW, z: halfL },
+            { x: halfW, z: halfL },
+            { x: -halfW, z: -halfL },
+            { x: halfW, z: -halfL },
+        ];
+
+        for (const pose of poses) {
+            for (const offset of localOffsets) {
+                const cos = Math.cos(pose.yaw);
+                const sin = Math.sin(pose.yaw);
+                const wx = pose.x + (offset.x * cos - offset.z * sin);
+                const wz = pose.z + (offset.x * sin + offset.z * cos);
+
+                const marker = createSvgElement('circle', {
+                    cx: wx.toFixed(3),
+                    cy: (-wz).toFixed(3),
+                    r: '0.12',
+                    fill: '#ffffff',
+                    opacity: '0.5',
+                    'data-testid': 'wheel-marker',
+                });
+                group.appendChild(marker);
+            }
+        }
+
+        svg.appendChild(group);
     }
 
     renderReferenceCars(svg) {
@@ -169,12 +263,14 @@ export class DiagramRenderer {
         group.appendChild(leftLight);
         group.appendChild(rightLight);
 
-        // Wheels
+        // Wheels, aligned with the shared wheelbase/track constants.
+        const halfL = WHEELBASE / 2;
+        const halfW = TRACK_WIDTH / 2;
         const wheelPositions = [
-            { cx: -0.95, cy: -1.2 },
-            { cx: 0.95, cy: -1.2 },
-            { cx: -0.95, cy: 1.2 },
-            { cx: 0.95, cy: 1.2 },
+            { cx: -halfW, cy: -halfL },
+            { cx: halfW, cy: -halfL },
+            { cx: -halfW, cy: halfL },
+            { cx: halfW, cy: halfL },
         ];
         for (const pos of wheelPositions) {
             const wheel = createSvgElement('circle', {
