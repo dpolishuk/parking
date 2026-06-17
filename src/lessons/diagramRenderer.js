@@ -1,5 +1,5 @@
 import { poseToSvgTransform } from './svgUtils.js';
-import { computeKinematicPath, yawDifference } from './kinematicPath.js';
+import { computeKinematicPath, isReverseSegment, yawDifference } from './kinematicPath.js';
 import {
     WHEELBASE,
     TRACK_WIDTH,
@@ -194,16 +194,26 @@ export class DiagramRenderer {
         svg.appendChild(rearGroup);
 
         // Small wheel markers at each phase pose.
-        this.renderWheelMarkers(svg, phases.map(p => p.carPose));
+        this.renderWheelMarkers(svg, phases.map(p => p.carPose), poses);
     }
 
-    renderWheelMarkers(svg, phasePoses) {
+    renderWheelMarkers(svg, phasePoses, pathPoses) {
         const group = createSvgElement('g', { 'data-testid': 'wheel-marker-group' });
 
         for (let i = 0; i < phasePoses.length; i++) {
             const pose = phasePoses[i];
-            const curvature = computePoseCurvature(phasePoses, i);
-            const steering = computeAckermannSteering(curvature, WHEELBASE, TRACK_WIDTH);
+            // Use a path index just inside the segment ending at this phase so
+            // the curvature reflects the actual arc rather than the C0 junction
+            // between consecutive segments.
+            const pathIndex = i === 0 ? 1 : i * 20 - 1;
+            const curvature = computePoseCurvature(pathPoses, pathIndex);
+
+            const segmentStart = phasePoses[Math.max(0, i - 1)];
+            const segmentEnd = phasePoses[i];
+            const isReverse = isReverseSegment(segmentStart, segmentEnd);
+            const effectiveCurvature = isReverse ? -curvature : curvature;
+
+            const steering = computeAckermannSteering(effectiveCurvature, WHEELBASE, TRACK_WIDTH);
             const positions = computeWheelPositions(pose, WHEELBASE, TRACK_WIDTH);
 
             for (const key of ['fl', 'fr', 'rl', 'rr']) {

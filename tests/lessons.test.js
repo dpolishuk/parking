@@ -110,6 +110,29 @@ test('front wheel markers are rotated according to path curvature', async ({ pag
     expect(max - min).toBeGreaterThan(0.01);
 });
 
+test('reverse segment front wheel markers point into the turn', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    const avgRotation = await page.evaluate(() => {
+        const avg = (key) => {
+            const markers = document.querySelectorAll(`[data-wheel="${key}"]`);
+            const rotations = Array.from(markers).map(el => {
+                const transform = el.getAttribute('transform') ?? '';
+                const match = transform.match(/rotate\(([-\d.]+)\)/);
+                return match ? parseFloat(match[1]) : 0;
+            });
+            return rotations.reduce((a, b) => a + b, 0) / rotations.length;
+        };
+        return { fl: avg('fl'), fr: avg('fr') };
+    });
+
+    // Parallel parking reverses into a left turn; with the reverse-segment
+    // steering sign fixed, the front wheels steer right, so the front-right
+    // wheel (inner wheel of the right turn) rotates more than the front-left.
+    expect(avgRotation.fl).toBeLessThan(avgRotation.fr);
+});
+
 test('clicking Play advances the animation', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');

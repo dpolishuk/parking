@@ -67,7 +67,7 @@ export function yawDifference(target, current) {
  * @param {{ x: number, z: number, yaw: number }} targetPose
  * @returns {boolean}
  */
-function isReverseSegment(startPose, targetPose) {
+export function isReverseSegment(startPose, targetPose) {
     const dx = targetPose.x - startPose.x;
     const dz = targetPose.z - startPose.z;
     const chord = Math.atan2(dz, dx);

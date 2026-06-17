@@ -1,5 +1,5 @@
 import { poseToSvgTransform } from './svgUtils.js';
-import { computeKinematicPath, yawDifference } from './kinematicPath.js';
+import { computeKinematicPath, isReverseSegment, yawDifference } from './kinematicPath.js';
 import { WHEELBASE, TRACK_WIDTH, computeAckermannSteering } from './ackermannTracks.js';
 
 function clamp(value, min, max) {
@@ -287,6 +287,7 @@ export class DiagramAnimator {
         const targetPose = this.phases[targetIndex]?.carPose ?? { x: 0, z: 0, yaw: 0 };
         const startTime = performance.now();
         const path = computeKinematicPath(startPose, targetPose, 24);
+        const isReverse = isReverseSegment(startPose, targetPose);
 
         // Update phase state immediately so captions and scrubber reflect the user action.
         this.phaseIndex = targetIndex;
@@ -299,7 +300,7 @@ export class DiagramAnimator {
             const t = Math.min(elapsed / this.segmentDuration, 1);
             const pose = samplePath(path, t);
             const curvature = computePathCurvature(path, t);
-            this.updateCarTransform(pose, curvature);
+            this.updateCarTransform(pose, isReverse ? -curvature : curvature);
 
             if (t < 1) {
                 this.animationFrameId = requestAnimationFrame(step);
@@ -328,9 +329,10 @@ export class DiagramAnimator {
             const startPose = this.phases[this.phaseIndex].carPose;
             const targetPose = this.phases[this.phaseIndex + 1].carPose;
             const path = computeKinematicPath(startPose, targetPose, 24);
+            const isReverse = isReverseSegment(startPose, targetPose);
             const pose = samplePath(path, t);
             const curvature = computePathCurvature(path, t);
-            this.updateCarTransform(pose, curvature);
+            this.updateCarTransform(pose, isReverse ? -curvature : curvature);
 
             if (t >= 1) {
                 this.phaseIndex += 1;
