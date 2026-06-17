@@ -590,6 +590,9 @@ test('resetting practice car clears tire trails and held keys', async ({ page })
 
     await page.click('button[data-testid="practice-reset"]');
 
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+
     await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailState()), {
         timeout: 3000,
     }).toEqual({
@@ -600,6 +603,84 @@ test('resetting practice car clears tire trails and held keys', async ({ page })
 
     const input = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeInput());
     expect(input).toEqual({ throttle: 0, brake: 0, steer: 0, reset: false });
+});
+
+test('live practice snapshot reports obstacle footprint contact when center is outside obstacle box', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="angle"]');
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() === 'angle', null, { timeout: 5000 });
+
+    const overlapCase = await page.evaluate(async () => {
+        const { LESSONS } = await import('/src/lessons/lessonData.js');
+        const obstacle = LESSONS.angle.scenario.obstacles[0];
+        const centerOffsetPastObstacleLength = (obstacle.size.length / 2) + 0.25;
+        const localZ = -centerOffsetPastObstacleLength;
+        return {
+            obstacleId: obstacle.id,
+            localZ,
+            obstacleHalfLength: obstacle.size.length / 2,
+            pose: {
+                x: obstacle.pose.x - localZ * Math.sin(obstacle.pose.yaw),
+                z: obstacle.pose.z + localZ * Math.cos(obstacle.pose.yaw),
+                yaw: obstacle.pose.yaw,
+            },
+        };
+    });
+    expect(Math.abs(overlapCase.localZ)).toBeGreaterThan(overlapCase.obstacleHalfLength);
+
+    await page.evaluate((pose) => {
+        window.__lessonsAppTestApi.setPracticePose(pose);
+    }, overlapCase.pose);
+
+    const snapshot = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeAttemptSnapshot());
+    expect(snapshot.contacts).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+            targetId: overlapCase.obstacleId,
+            obstacleId: overlapCase.obstacleId,
+        }),
+    ]));
+});
+
+test('slight live goal-zone miss is scored as final position instead of boundary crossing', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="perpendicular"]');
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() === 'perpendicular', null, { timeout: 5000 });
+
+    await page.evaluate(async () => {
+        const { LESSONS } = await import('/src/lessons/lessonData.js');
+        const goal = LESSONS.perpendicular.scenario.goalZone;
+        const longitudinalLimit = (goal.size.length / 2) + goal.positionTolerance.z;
+        window.__lessonsAppTestApi.setPracticePose({
+            x: goal.center.x,
+            z: goal.center.z + longitudinalLimit + 0.1,
+            yaw: goal.center.yaw,
+        });
+    });
+
+    const snapshot = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeAttemptSnapshot());
+    expect(snapshot.boundaryCrossings).toEqual([]);
+
+    const scoredSnapshot = {
+        ...snapshot,
+        observationChecks: {
+            'cross-traffic': true,
+            'line-check': true,
+        },
+    };
+    const result = await page.evaluate((attempt) => (
+        window.__lessonsAppTestApi.evaluatePracticeAttempt(attempt)
+    ), scoredSnapshot);
+
+    expect(result.classification).toBe('minor');
+    expect(result.score.breakdown.boundaries.count).toBe(0);
+    expect(result.violations).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+            code: 'final-position-outside',
+            severity: 'minor',
+            path: 'attempt.finalPose',
+        }),
+    ]));
+    expect(result.violations.some(violation => violation.path?.startsWith('attempt.boundaryCrossings'))).toBe(false);
 });
 
 test('evaluating a practice attempt renders scorer classification and breakdown', async ({ page }) => {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { World, FIXED_DT } from '../physics/World.js';
-import { Vehicle } from '../physics/Vehicle.js';
+import { CHASSIS_LENGTH, CHASSIS_WIDTH, Vehicle } from '../physics/Vehicle.js';
 import { CarMesh } from '../scene/CarMesh.js';
 import { Scene } from '../scene/Scene.js';
 import { KeyboardInput } from '../input/KeyboardInput.js';
@@ -10,10 +10,10 @@ import { TireTrailManager } from './TireTrailManager.js';
 
 const MAX_ACCUMULATED_TIME = 0.25;
 const MOVING_SPEED_KMH = 0.5;
-const VEHICLE_HALF_WIDTH = 0.95;
-const VEHICLE_HALF_LENGTH = 2.25;
+const TRAIL_SAMPLE_MIN_HORIZONTAL_SPEED_KMH = 0.05;
+const VEHICLE_HALF_WIDTH = CHASSIS_WIDTH / 2;
+const VEHICLE_HALF_LENGTH = CHASSIS_LENGTH / 2;
 const INCIDENT_EPSILON = 1e-6;
-const OBSTACLE_CENTER_MARGIN = 0.05;
 
 function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value);
@@ -123,49 +123,67 @@ function lineVehicleClearance(pose, line) {
     return distance - vehicleHalfExtentAlongNormal(pose, normal);
 }
 
-function goalZoneCrossing(goalZone, pose) {
-    if (!goalZone?.id || !goalZone.center || !goalZone.size) return null;
+function dot2D(a, b) {
+    return a.x * b.x + a.z * b.z;
+}
 
-    const local = localPoseInGoalZone(pose, goalZone);
-    const tolerance = goalZone.positionTolerance ?? {};
-    const lateralLimit = goalZone.size.width / 2 + (isFiniteNumber(tolerance.x) ? tolerance.x : 0);
-    const longitudinalLimit = goalZone.size.length / 2 + (isFiniteNumber(tolerance.z) ? tolerance.z : 0);
+function orientedRectangle(pose, halfWidth, halfLength) {
     if (
-        !isFiniteNumber(local.x)
-        || !isFiniteNumber(local.z)
-        || !isFiniteNumber(lateralLimit)
-        || !isFiniteNumber(longitudinalLimit)
+        !isFiniteNumber(pose?.x)
+        || !isFiniteNumber(pose?.z)
+        || !isFiniteNumber(pose?.yaw)
+        || !isFiniteNumber(halfWidth)
+        || !isFiniteNumber(halfLength)
+        || halfWidth < 0
+        || halfLength < 0
     ) {
         return null;
     }
 
-    if (Math.abs(local.x) <= lateralLimit && Math.abs(local.z) <= longitudinalLimit) {
-        return null;
-    }
-
+    const cos = Math.cos(pose.yaw);
+    const sin = Math.sin(pose.yaw);
     return {
-        boundaryId: goalZone.id,
-        targetId: goalZone.id,
-        targetType: 'goal-zone',
+        center: { x: pose.x, z: pose.z },
+        axes: [
+            { x: cos, z: sin },
+            { x: -sin, z: cos },
+        ],
+        halfExtents: [halfWidth, halfLength],
     };
 }
 
-function obstacleCenterContact(pose, obstacle) {
-    if (!obstacle?.id || !obstacle.pose || !obstacle.size) return null;
+function projectionRadius(rect, axis) {
+    return Math.abs(dot2D(axis, rect.axes[0])) * rect.halfExtents[0]
+        + Math.abs(dot2D(axis, rect.axes[1])) * rect.halfExtents[1];
+}
 
-    const local = localPoseInGoalZone(pose, { center: obstacle.pose });
-    const halfWidth = obstacle.size.width / 2 + OBSTACLE_CENTER_MARGIN;
-    const halfLength = obstacle.size.length / 2 + OBSTACLE_CENTER_MARGIN;
-    if (
-        !isFiniteNumber(local.x)
-        || !isFiniteNumber(local.z)
-        || !isFiniteNumber(halfWidth)
-        || !isFiniteNumber(halfLength)
-    ) {
-        return null;
+function orientedRectanglesOverlap(a, b) {
+    const centerDelta = {
+        x: b.center.x - a.center.x,
+        z: b.center.z - a.center.z,
+    };
+
+    for (const axis of [...a.axes, ...b.axes]) {
+        const distance = Math.abs(dot2D(centerDelta, axis));
+        if (distance > projectionRadius(a, axis) + projectionRadius(b, axis) + INCIDENT_EPSILON) {
+            return false;
+        }
     }
 
-    if (Math.abs(local.x) > halfWidth || Math.abs(local.z) > halfLength) {
+    return true;
+}
+
+function obstacleFootprintContact(pose, obstacle) {
+    if (!obstacle?.id || !obstacle.pose || !obstacle.size) return null;
+
+    const vehicleRect = orientedRectangle(pose, VEHICLE_HALF_WIDTH, VEHICLE_HALF_LENGTH);
+    const obstacleRect = orientedRectangle(
+        obstacle.pose,
+        obstacle.size.width / 2,
+        obstacle.size.length / 2
+    );
+
+    if (!vehicleRect || !obstacleRect || !orientedRectanglesOverlap(vehicleRect, obstacleRect)) {
         return null;
     }
 
@@ -538,11 +556,6 @@ export class PracticeScene {
             return { contacts, boundaryCrossings };
         }
 
-        const goalCrossing = goalZoneCrossing(lesson?.scenario?.goalZone, finalPose);
-        if (goalCrossing) {
-            boundaryCrossings.push(goalCrossing);
-        }
-
         for (const boundary of lesson?.scenario?.boundaries ?? []) {
             const clearance = lineVehicleClearance(finalPose, boundary);
             if (!isFiniteNumber(clearance) || clearance > INCIDENT_EPSILON) continue;
@@ -563,7 +576,7 @@ export class PracticeScene {
         }
 
         for (const obstacle of lesson?.scenario?.obstacles ?? []) {
-            const contact = obstacleCenterContact(finalPose, obstacle);
+            const contact = obstacleFootprintContact(finalPose, obstacle);
             if (contact) {
                 contacts.push(contact);
             }
@@ -623,13 +636,16 @@ export class PracticeScene {
 
         this.carMesh.update(chassisBody, vehicle);
 
-        this.trailManager.sample({
-            fl: vehicle.wheelInfos[0].worldTransform.position,
-            fr: vehicle.wheelInfos[1].worldTransform.position,
-            rl: vehicle.wheelInfos[2].worldTransform.position,
-            rr: vehicle.wheelInfos[3].worldTransform.position,
-        });
-        this.trailManager.updateGeometry();
+        const horizontalSpeedKmh = Math.hypot(chassisBody.velocity.x, chassisBody.velocity.z) * 3.6;
+        if (horizontalSpeedKmh > TRAIL_SAMPLE_MIN_HORIZONTAL_SPEED_KMH) {
+            this.trailManager.sample({
+                fl: vehicle.wheelInfos[0].worldTransform.position,
+                fr: vehicle.wheelInfos[1].worldTransform.position,
+                rl: vehicle.wheelInfos[2].worldTransform.position,
+                rr: vehicle.wheelInfos[3].worldTransform.position,
+            });
+            this.trailManager.updateGeometry();
+        }
 
         this.applyCameraPreset(this.cameraName);
     }
