@@ -2,6 +2,7 @@ import { LESSONS } from './lessonData.js';
 import { DiagramRenderer } from './diagramRenderer.js';
 import { DiagramAnimator } from './diagramAnimator.js';
 import { PracticeScene } from './PracticeScene.js';
+import { computeKinematicPath } from './kinematicPath.js';
 
 /**
  * Main application controller for the parking lessons page.
@@ -259,6 +260,7 @@ export class LessonsApp {
             setPracticeCamera: (name) => this.practiceScene?.setCamera(name),
             getPracticeCameraName: () => this.practiceScene?.cameraName ?? null,
             resetPracticeCar: () => this.practiceScene?.reset(),
+            computeKinematicPath: (start, target, steps) => computeKinematicPath(start, target, steps),
         };
     }
 }

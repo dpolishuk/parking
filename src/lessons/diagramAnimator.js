@@ -1,4 +1,5 @@
 import { poseToSvgTransform } from './svgUtils.js';
+import { computeKinematicPath } from './kinematicPath.js';
 
 function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
@@ -6,6 +7,24 @@ function clamp(value, min, max) {
 
 function lerp(a, b, t) {
     return a + (b - a) * t;
+}
+
+function lerpPose(a, b, t) {
+    return {
+        x: lerp(a.x, b.x, t),
+        z: lerp(a.z, b.z, t),
+        yaw: lerp(a.yaw, b.yaw, t),
+    };
+}
+
+function samplePath(path, t) {
+    const clampedT = Math.max(0, Math.min(1, t));
+    const maxIndex = path.length - 1;
+    const rawIndex = clampedT * maxIndex;
+    const i0 = Math.floor(rawIndex);
+    const i1 = Math.min(i0 + 1, maxIndex);
+    const localT = rawIndex - i0;
+    return lerpPose(path[i0], path[i1], localT);
 }
 
 /**
@@ -206,6 +225,7 @@ export class DiagramAnimator {
         const startPose = this.phases[startIndex]?.carPose ?? { x: 0, z: 0, yaw: 0 };
         const targetPose = this.phases[targetIndex]?.carPose ?? { x: 0, z: 0, yaw: 0 };
         const startTime = performance.now();
+        const path = computeKinematicPath(startPose, targetPose, 24);
 
         // Update phase state immediately so captions and scrubber reflect the user action.
         this.phaseIndex = targetIndex;
@@ -216,12 +236,7 @@ export class DiagramAnimator {
         const step = (now) => {
             const elapsed = now - startTime;
             const t = Math.min(elapsed / this.segmentDuration, 1);
-
-            const pose = {
-                x: lerp(startPose.x, targetPose.x, t),
-                z: lerp(startPose.z, targetPose.z, t),
-                yaw: lerp(startPose.yaw, targetPose.yaw, t),
-            };
+            const pose = samplePath(path, t);
             this.updateCarTransform(pose);
 
             if (t < 1) {
@@ -250,12 +265,8 @@ export class DiagramAnimator {
         if (this.phaseIndex < this.phases.length - 1) {
             const startPose = this.phases[this.phaseIndex].carPose;
             const targetPose = this.phases[this.phaseIndex + 1].carPose;
-
-            const pose = {
-                x: lerp(startPose.x, targetPose.x, t),
-                z: lerp(startPose.z, targetPose.z, t),
-                yaw: lerp(startPose.yaw, targetPose.yaw, t),
-            };
+            const path = computeKinematicPath(startPose, targetPose, 24);
+            const pose = samplePath(path, t);
             this.updateCarTransform(pose);
 
             if (t >= 1) {
