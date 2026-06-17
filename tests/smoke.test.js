@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 async function waitForApp(page) {
-    await page.goto('http://localhost:8000/', { waitUntil: 'networkidle' });
+    await page.goto('/', { waitUntil: 'networkidle' });
     await page.waitForTimeout(1500);
 }
 

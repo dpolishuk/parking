@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Parking Lessons</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a2e; font-family: 'Segoe UI', sans-serif; }
+        .hud-panel {
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 12px;
+        }
+    </style>
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+    </script>
+</head>
+<body class="text-white h-screen w-screen flex flex-col">
+
+<div class="p-4 flex items-center justify-between hud-panel m-4">
+    <div class="flex items-center gap-4">
+        <h1 class="text-xl font-bold text-blue-400">Parking Lessons</h1>
+        <a href="index.html" class="text-sm text-gray-300 hover:text-white underline">← Back to simulator</a>
+    </div>
+    <div id="case-selector" data-testid="case-selector" class="flex gap-2"></div>
+</div>
+
+<div class="flex-1 flex overflow-hidden px-4 pb-4 gap-4">
+    <div class="flex-1 hud-panel p-4 flex flex-col">
+        <h2 id="lesson-title" class="text-lg font-semibold mb-2 text-green-400">Select a lesson</h2>
+        <div id="diagram-container" class="flex-1 rounded-lg bg-black/20 border border-white/10 min-h-0"></div>
+    </div>
+    <div id="practice-container" class="flex-1 hud-panel p-4 rounded-lg border border-white/10 min-h-0"></div>
+</div>
+
+<script type="module" src="src/lessons/main.js"></script>
+</body>
+</html>
