@@ -580,13 +580,14 @@ test('resetting practice car clears tire trails and held keys', async ({ page })
     await page.keyboard.down('w');
     await expect.poll(async () => {
         const state = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailState());
-        return state.counts;
-    }, { timeout: 3000 }).toEqual(expect.objectContaining({
-        fl: expect.any(Number),
-        fr: expect.any(Number),
-        rl: expect.any(Number),
-        rr: expect.any(Number),
-    }));
+        return Math.min(state.counts.fl, state.counts.fr, state.counts.rl, state.counts.rr);
+    }, { timeout: 3000 }).toBeGreaterThan(10);
+
+    const preResetTrailState = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailState());
+    expect(preResetTrailState.counts.fl).toBeGreaterThan(10);
+    expect(preResetTrailState.counts.fr).toBeGreaterThan(10);
+    expect(preResetTrailState.counts.rl).toBeGreaterThan(10);
+    expect(preResetTrailState.counts.rr).toBeGreaterThan(10);
 
     await page.click('button[data-testid="practice-reset"]');
 
