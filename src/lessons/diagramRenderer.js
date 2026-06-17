@@ -1,10 +1,8 @@
 import { poseToSvgTransform } from './svgUtils.js';
-import { computeKinematicPath, isReverseSegment, yawDifference } from './kinematicPath.js';
+import { computeKinematicPath } from './kinematicPath.js';
 import {
     WHEELBASE,
     TRACK_WIDTH,
-    computeWheelPositions,
-    computeAckermannSteering,
     computeWheelTracks,
 } from './ackermannTracks.js';
 
@@ -192,54 +190,6 @@ export class DiagramRenderer {
 
         svg.appendChild(frontGroup);
         svg.appendChild(rearGroup);
-
-        // Small wheel markers at each phase pose.
-        this.renderWheelMarkers(svg, phases.map(p => p.carPose), poses);
-    }
-
-    renderWheelMarkers(svg, phasePoses, pathPoses) {
-        const group = createSvgElement('g', { 'data-testid': 'wheel-marker-group' });
-
-        for (let i = 0; i < phasePoses.length; i++) {
-            const pose = phasePoses[i];
-            // Use a path index just inside the segment ending at this phase so
-            // the curvature reflects the actual arc rather than the C0 junction
-            // between consecutive segments.
-            const pathIndex = i === 0 ? 1 : i * 20 - 1;
-            const curvature = computePoseCurvature(pathPoses, pathIndex);
-
-            const segmentStart = phasePoses[Math.max(0, i - 1)];
-            const segmentEnd = phasePoses[i];
-            const isReverse = isReverseSegment(segmentStart, segmentEnd);
-            const effectiveCurvature = isReverse ? -curvature : curvature;
-
-            const steering = computeAckermannSteering(effectiveCurvature, WHEELBASE, TRACK_WIDTH);
-            const positions = computeWheelPositions(pose, WHEELBASE, TRACK_WIDTH);
-
-            for (const key of ['fl', 'fr', 'rl', 'rr']) {
-                const isFront = key.startsWith('f');
-                const position = positions[key];
-                const rotation = isFront
-                    ? -(pose.yaw + steering[key])
-                    : -pose.yaw;
-
-                const markerGroup = createSvgElement('g', {
-                    transform: `translate(${position.x.toFixed(3)}, ${(-position.z).toFixed(3)}) rotate(${(rotation * 180 / Math.PI).toFixed(3)})`,
-                    'data-testid': 'wheel-marker',
-                    'data-wheel': key,
-                    'data-axle': isFront ? 'front' : 'rear',
-                });
-
-                const marker = createSvgElement('rect', {
-                    x: '-0.12', y: '-0.18', width: '0.24', height: '0.36',
-                    rx: '0.04', fill: '#ffffff', opacity: '0.6',
-                });
-                markerGroup.appendChild(marker);
-                group.appendChild(markerGroup);
-            }
-        }
-
-        svg.appendChild(group);
     }
 
     renderReferenceCars(svg) {
@@ -327,6 +277,8 @@ export class DiagramRenderer {
             const rect = createSvgElement('rect', {
                 x: '-0.12', y: '-0.18', width: '0.24', height: '0.36',
                 rx: '0.04', fill: '#111827',
+                stroke: isFront ? '#f97316' : '#22d3ee',
+                'stroke-width': '0.04',
             });
             wheel.appendChild(rect);
             wheel.setAttribute('transform', `translate(${def.cx.toFixed(3)}, ${def.cy.toFixed(3)})`);

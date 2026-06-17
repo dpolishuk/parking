@@ -90,12 +90,14 @@ test('wheel track polylines render after selecting a case', async ({ page }) => 
     }
 });
 
-test('front wheel markers are rotated according to path curvature', async ({ page }) => {
+test('front wheels of cartoon car rotate according to path curvature', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
+    // Phase 1 is the curved reverse segment where Ackermann steering is visible.
+    await page.locator('[data-testid="phase-scrubber"]').fill('1');
 
     const frontRotations = await page.evaluate(() => {
-        const markers = document.querySelectorAll('[data-axle="front"]');
+        const markers = document.querySelectorAll('[data-testid="cartoon-car"] [data-axle="front"]');
         return Array.from(markers).map(el => {
             const transform = el.getAttribute('transform') ?? '';
             const match = transform.match(/rotate\(([-\d.]+)\)/);
@@ -103,20 +105,22 @@ test('front wheel markers are rotated according to path curvature', async ({ pag
         });
     });
 
-    expect(frontRotations.length).toBeGreaterThan(0);
+    expect(frontRotations.length).toBe(2);
     // On a curved segment the Ackermann-correct left and right rotations must differ.
     const min = Math.min(...frontRotations);
     const max = Math.max(...frontRotations);
     expect(max - min).toBeGreaterThan(0.01);
 });
 
-test('reverse segment front wheel markers point into the turn', async ({ page }) => {
+test('reverse segment front wheels of cartoon car point into the turn', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
+    // Phase 1 is the reverse left turn; its curvature makes the front wheels steer right.
+    await page.locator('[data-testid="phase-scrubber"]').fill('1');
 
     const avgRotation = await page.evaluate(() => {
         const avg = (key) => {
-            const markers = document.querySelectorAll(`[data-wheel="${key}"]`);
+            const markers = document.querySelectorAll(`[data-testid="cartoon-car"] [data-wheel="${key}"]`);
             const rotations = Array.from(markers).map(el => {
                 const transform = el.getAttribute('transform') ?? '';
                 const match = transform.match(/rotate\(([-\d.]+)\)/);
