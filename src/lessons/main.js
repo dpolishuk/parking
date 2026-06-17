@@ -2,6 +2,7 @@ import { LESSONS } from './lessonData.js';
 import { DiagramRenderer } from './diagramRenderer.js';
 import { DiagramAnimator } from './diagramAnimator.js';
 import { PracticeScene } from './PracticeScene.js';
+import { scoreParkingAttempt } from './ParkingScorer.js';
 import { computeKinematicPath } from './kinematicPath.js';
 import { WHEELBASE, TRACK_WIDTH } from '../vehicleConfig.js';
 import {
@@ -31,6 +32,7 @@ export class LessonsApp {
         this.renderer = null;
         this.animator = null;
         this.practiceScene = null;
+        this.practiceScoreResult = null;
 
         this.playButton = document.querySelector('[data-testid="play-button"]');
         this.pauseButton = document.querySelector('[data-testid="pause-button"]');
@@ -43,6 +45,12 @@ export class LessonsApp {
         this.cameraSideButton = document.querySelector('[data-testid="camera-side"]');
         this.cameraDriverButton = document.querySelector('[data-testid="camera-driver"]');
         this.practiceResetButton = document.querySelector('[data-testid="practice-reset"]');
+        this.practiceEvaluateButton = document.querySelector('[data-testid="practice-evaluate"]');
+        this.practiceScoreClassificationEl = document.querySelector('[data-testid="practice-score-classification"]');
+        this.practiceScoreTotalEl = document.querySelector('[data-testid="practice-score-total"]');
+        this.practiceScoreBreakdownEl = document.querySelector('[data-testid="practice-score-breakdown"]');
+        this.practiceScoreViolationsEl = document.querySelector('[data-testid="practice-score-violations"]');
+        this.practiceScoreFeedbackEl = document.querySelector('[data-testid="practice-score-feedback"]');
 
         this.validateContainers();
         this.renderSelector();
@@ -158,7 +166,10 @@ export class LessonsApp {
             this.cameraDriverButton.addEventListener('click', () => this.practiceScene?.setCamera('driverPOV'));
         }
         if (this.practiceResetButton) {
-            this.practiceResetButton.addEventListener('click', () => this.practiceScene?.reset());
+            this.practiceResetButton.addEventListener('click', () => this.resetPracticeAttempt());
+        }
+        if (this.practiceEvaluateButton) {
+            this.practiceEvaluateButton.addEventListener('click', () => this.evaluatePracticeAttempt());
         }
     }
 
@@ -169,6 +180,7 @@ export class LessonsApp {
 
         try {
             this.practiceScene = new PracticeScene('practice-container', initialMode);
+            this.practiceScene.onAttemptReset = () => this.clearPracticeScoreResult();
         } catch (error) {
             console.error('Failed to initialize practice scene:', error);
         }
@@ -197,6 +209,8 @@ export class LessonsApp {
 
         this.renderDiagram(key, { ...lesson, phases: normalizedPhases });
         this.practiceScene?.setMode(key);
+        this.practiceScene?.startAttempt();
+        this.clearPracticeScoreResult();
     }
 
     /**
@@ -232,6 +246,168 @@ export class LessonsApp {
         );
     }
 
+    /** @returns {string | null} */
+    getActiveLessonKey() {
+        return this.activeCase ?? this.practiceScene?.mode ?? null;
+    }
+
+    /** @returns {object | null} */
+    getActiveLesson() {
+        const key = this.getActiveLessonKey();
+        return key ? LESSONS[key] ?? null : null;
+    }
+
+    /** Reset the active practice attempt and clear any stale score. */
+    resetPracticeAttempt() {
+        this.practiceScene?.reset();
+        this.clearPracticeScoreResult();
+    }
+
+    /** Clear the rendered and stored practice score result. */
+    clearPracticeScoreResult() {
+        this.practiceScoreResult = null;
+        this.renderPracticeScoreResult(null);
+    }
+
+    /**
+     * Score the current or injected practice attempt against the selected lesson.
+     * @param {object | null} [attemptSnapshot]
+     * @returns {object | null}
+     */
+    evaluatePracticeAttempt(attemptSnapshot = null) {
+        const lesson = this.getActiveLesson();
+        if (!lesson) {
+            this.clearPracticeScoreResult();
+            return null;
+        }
+
+        const snapshot = attemptSnapshot ?? this.practiceScene?.getAttemptSnapshot(lesson) ?? {};
+        const result = scoreParkingAttempt(lesson, snapshot);
+        this.practiceScoreResult = result;
+        this.renderPracticeScoreResult(result);
+        return result;
+    }
+
+    /**
+     * @param {HTMLUListElement | null} listEl
+     * @param {string[]} items
+     */
+    renderList(listEl, items) {
+        if (!listEl) return;
+
+        listEl.innerHTML = '';
+        for (const item of items) {
+            const li = document.createElement('li');
+            li.className = 'leading-snug';
+            li.textContent = item;
+            listEl.appendChild(li);
+        }
+    }
+
+    /**
+     * @param {object | null} result
+     * @returns {string}
+     */
+    getClassificationLabel(result) {
+        if (!result) return 'Not evaluated';
+
+        const lesson = this.getActiveLesson();
+        const labels = lesson?.scoringRubric?.classification?.labels ?? {};
+        return labels[result.classification] ?? {
+            pass: 'Pass',
+            minor: 'Minor faults',
+            serious: 'Serious failure',
+            invalid: 'Invalid attempt',
+        }[result.classification] ?? 'Not evaluated';
+    }
+
+    /**
+     * @param {object | null} result
+     * @returns {string}
+     */
+    getClassificationClass(result) {
+        const base = 'text-sm font-semibold';
+        if (!result) return `${base} text-gray-100`;
+        if (result.classification === 'pass') return `${base} text-emerald-300`;
+        if (result.classification === 'minor') return `${base} text-yellow-300`;
+        return `${base} text-red-300`;
+    }
+
+    /**
+     * @param {object} result
+     * @returns {string[]}
+     */
+    formatBreakdown(result) {
+        const breakdown = result.score?.breakdown ?? {};
+        const finalPosition = breakdown.finalPosition ?? {};
+        const heading = breakdown.heading ?? {};
+        const speedControl = breakdown.speedControl ?? {};
+        const corrections = breakdown.corrections ?? {};
+        const observations = breakdown.observations ?? {};
+        const alignment = breakdown.alignment ?? {};
+
+        const items = [
+            finalPosition.checked
+                ? `Final position: ${finalPosition.inside ? 'inside goal zone' : `${finalPosition.error.toFixed(2)} m outside goal zone`}`
+                : 'Final position: not checked',
+            heading.checked
+                ? `Heading: ${heading.error.toFixed(2)} rad error`
+                : 'Heading: not checked',
+            speedControl.checked
+                ? `Speed/control: ${speedControl.maxSpeedKmh?.toFixed?.(1) ?? '0.0'} km/h max, ${speedControl.harshInputCount ?? 0} harsh inputs`
+                : 'Speed/control: not checked',
+            corrections.checked
+                ? `Corrections: ${corrections.corrections ?? 0}`
+                : 'Corrections: not checked',
+            observations.checked
+                ? `Observation: ${observations.missed?.length ? `${observations.missed.length} missed` : 'complete'}`
+                : 'Observation: not checked',
+        ];
+
+        if (alignment.checked) {
+            items.push(`Alignment: ${alignment.checks?.length ?? 0} measured checks`);
+        }
+
+        return items;
+    }
+
+    /**
+     * @param {object | null} result
+     */
+    renderPracticeScoreResult(result) {
+        if (this.practiceScoreClassificationEl) {
+            this.practiceScoreClassificationEl.textContent = this.getClassificationLabel(result);
+            this.practiceScoreClassificationEl.className = this.getClassificationClass(result);
+        }
+
+        if (this.practiceScoreTotalEl) {
+            this.practiceScoreTotalEl.textContent = result?.score
+                ? `${result.score.total} / ${result.score.max}`
+                : '-- / 100';
+        }
+
+        if (!result) {
+            this.renderList(this.practiceScoreBreakdownEl, []);
+            this.renderList(this.practiceScoreViolationsEl, []);
+            this.renderList(this.practiceScoreFeedbackEl, []);
+            return;
+        }
+
+        this.renderList(this.practiceScoreBreakdownEl, this.formatBreakdown(result));
+        this.renderList(
+            this.practiceScoreViolationsEl,
+            result.violations.length > 0
+                ? result.violations.map(violation => `${violation.severity}: ${violation.message}`)
+                : ['Violations: none']
+        );
+        this.renderList(
+            this.practiceScoreFeedbackEl,
+            result.feedback.length > 0
+                ? result.feedback.map(item => `${item.severity}: ${item.message}`)
+                : ['Feedback: none']
+        );
+    }
+
     /**
      * Expose a narrow test API. The full LessonsApp object is not published
      * on window to avoid leaking internals to production code.
@@ -264,7 +440,9 @@ export class LessonsApp {
             },
             setPracticeCamera: (name) => this.practiceScene?.setCamera(name),
             getPracticeCameraName: () => this.practiceScene?.cameraName ?? null,
-            resetPracticeCar: () => this.practiceScene?.reset(),
+            resetPracticeCar: () => this.resetPracticeAttempt(),
+            evaluatePracticeAttempt: (attemptSnapshot = null) => this.evaluatePracticeAttempt(attemptSnapshot),
+            getPracticeScoreResult: () => this.practiceScoreResult,
             getPracticeTrailPointCounts: () => this.practiceScene?.trailManager?.getPointCounts() ?? { fl: 0, fr: 0, rl: 0, rr: 0 },
             getPracticeTrailState: () => {
                 const manager = this.practiceScene?.trailManager;

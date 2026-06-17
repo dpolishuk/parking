@@ -8,6 +8,32 @@ const REQUIRED_CASES = [
     ['curbJudgment', 'Curb'],
 ];
 
+const PARALLEL_PASS_ATTEMPT = {
+    finalPose: { x: -4, z: 6, yaw: 0 },
+    maxSpeedKmh: 1.4,
+    harshInputCount: 0,
+    corrections: 1,
+    curbDistance: 0.3,
+    gapLongitudinalOffset: 0,
+    contacts: [],
+    boundaryCrossings: [],
+    observationChecks: {
+        'traffic-check': true,
+        'front-swing-check': true,
+    },
+};
+
+const CURB_SERIOUS_ATTEMPT = {
+    finalPose: { x: 1.5, z: 0, yaw: 0.8 },
+    maxSpeedKmh: 5.5,
+    harshInputCount: 5,
+    corrections: 5,
+    curbDistance: 1.1,
+    contacts: [{ targetId: 'judgment-curb-line' }],
+    boundaryCrossings: [{ boundaryId: 'judgment-curb-line' }],
+    observationChecks: {},
+};
+
 async function waitForLessonsApp(page) {
     await page.goto('/lessons.html', { waitUntil: 'networkidle' });
     await page.waitForFunction(() => window.__lessonsAppTestApi?.isReady(), null, { timeout: 5000 });
@@ -343,4 +369,76 @@ test('resetting practice car clears tire trails and held keys', async ({ page })
 
     const input = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeInput());
     expect(input).toEqual({ throttle: 0, brake: 0, steer: 0, reset: false });
+});
+
+test('evaluating a practice attempt renders scorer classification and breakdown', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    const result = await page.evaluate((attempt) => (
+        window.__lessonsAppTestApi.evaluatePracticeAttempt(attempt)
+    ), PARALLEL_PASS_ATTEMPT);
+
+    expect(result.classification).toBe('pass');
+    expect(result.score.breakdown.finalPosition.checked).toBe(true);
+    expect(result.score.breakdown.heading.checked).toBe(true);
+    expect(result.score.breakdown.speedControl.checked).toBe(true);
+    expect(result.score.breakdown.corrections.checked).toBe(true);
+    expect(result.score.breakdown.observations.checked).toBe(true);
+
+    await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Pass');
+    await expect(page.locator('[data-testid="practice-score-total"]')).toContainText('100 / 100');
+
+    const breakdown = page.locator('[data-testid="practice-score-breakdown"]');
+    await expect(breakdown).toContainText('Final position');
+    await expect(breakdown).toContainText('Heading');
+    await expect(breakdown).toContainText('Speed/control');
+    await expect(breakdown).toContainText('Corrections');
+    await expect(breakdown).toContainText('Observation');
+});
+
+test('lesson switch clears stale score result and evaluates against the selected lesson', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    await page.evaluate((attempt) => (
+        window.__lessonsAppTestApi.evaluatePracticeAttempt(attempt)
+    ), PARALLEL_PASS_ATTEMPT);
+    await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Pass');
+
+    await page.click('button[data-case="perpendicular"]');
+
+    await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Not evaluated');
+    const cleared = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeScoreResult());
+    expect(cleared).toBeNull();
+
+    const result = await page.evaluate((attempt) => (
+        window.__lessonsAppTestApi.evaluatePracticeAttempt(attempt)
+    ), PARALLEL_PASS_ATTEMPT);
+
+    expect(result.classification).toBe('serious');
+    expect(result.violations.some(violation => violation.code === 'heading-error')).toBe(true);
+    await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Serious failure');
+});
+
+test('injected serious attempt renders violations and corrective feedback', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="curbJudgment"]');
+
+    const result = await page.evaluate((attempt) => (
+        window.__lessonsAppTestApi.evaluatePracticeAttempt(attempt)
+    ), CURB_SERIOUS_ATTEMPT);
+
+    expect(result.classification).toBe('serious');
+    expect(result.violations.some(violation => violation.code === 'curb-distance-high')).toBe(true);
+    expect(result.feedback.some(item => item.trigger === 'curb-distance-high')).toBe(true);
+
+    await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Serious failure');
+    await expect(page.locator('[data-testid="practice-score-violations"]')).toContainText('Final curb distance is much too large.');
+    await expect(page.locator('[data-testid="practice-score-feedback"]')).toContainText('Move in earlier');
+
+    await page.click('button[data-testid="practice-reset"]');
+    await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Not evaluated');
+    const cleared = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeScoreResult());
+    expect(cleared).toBeNull();
 });

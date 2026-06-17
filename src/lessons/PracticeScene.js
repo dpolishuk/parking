@@ -9,6 +9,79 @@ import { LESSONS } from './lessonData.js';
 import { TireTrailManager } from './TireTrailManager.js';
 
 const MAX_ACCUMULATED_TIME = 0.25;
+const MOVING_SPEED_KMH = 0.5;
+const VEHICLE_HALF_WIDTH = 0.95;
+const VEHICLE_HALF_LENGTH = 2.25;
+
+function isFiniteNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function normalizeAngle(angle) {
+    if (!isFiniteNumber(angle)) return NaN;
+
+    const fullTurn = Math.PI * 2;
+    let normalized = (angle + Math.PI) % fullTurn;
+    if (normalized < 0) {
+        normalized += fullTurn;
+    }
+    return normalized - Math.PI;
+}
+
+function headingDifference(actualYaw, targetYaw) {
+    return Math.abs(normalizeAngle(actualYaw - targetYaw));
+}
+
+function localPoseInGoalZone(finalPose, goalZone) {
+    const dx = finalPose.x - goalZone.center.x;
+    const dz = finalPose.z - goalZone.center.z;
+    const yaw = goalZone.center.yaw;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+
+    return {
+        x: dx * cos + dz * sin,
+        z: -dx * sin + dz * cos,
+    };
+}
+
+function distancePointToSegment(point, from, to) {
+    if (!from || !to) return null;
+
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const lengthSquared = dx * dx + dz * dz;
+    if (lengthSquared === 0) return null;
+
+    const t = Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.z - from.z) * dz) / lengthSquared));
+    const closest = {
+        x: from.x + t * dx,
+        z: from.z + t * dz,
+    };
+
+    return Math.hypot(point.x - closest.x, point.z - closest.z);
+}
+
+function findScenarioLine(lesson, matcher) {
+    for (const collectionName of ['boundaries', 'markers']) {
+        const collection = lesson?.scenario?.[collectionName];
+        if (!Array.isArray(collection)) continue;
+
+        const line = collection.find(item => {
+            if (!item?.from || !item?.to) return false;
+            const text = [
+                item.id,
+                item.type,
+                item.role,
+            ].filter(Boolean).join(' ').toLowerCase();
+            return matcher(text);
+        });
+
+        if (line) return line;
+    }
+
+    return null;
+}
 
 /**
  * Interactive 3D practice scene for the lessons page.
@@ -43,6 +116,8 @@ export class PracticeScene {
         this.trailManager = new TireTrailManager(this.scene);
 
         this.vehicle = null;
+        this.onAttemptReset = null;
+        this.resetAttemptTracking();
 
         this._onResize = this.handleResize.bind(this);
         this.setupResize();
@@ -105,6 +180,7 @@ export class PracticeScene {
         }
 
         this.applyCameraPreset(this.cameraName);
+        this.resetAttemptTracking();
     }
 
     /** Reset the vehicle to the current lesson start pose. */
@@ -112,7 +188,25 @@ export class PracticeScene {
         this.input?.clear();
         this.trailManager?.clear();
         this.vehicle?.reset();
+        this.resetAttemptTracking();
         this.applyCameraPreset(this.cameraName);
+        this.onAttemptReset?.();
+    }
+
+    /** Start a fresh score-tracking attempt without moving the vehicle. */
+    startAttempt() {
+        this.resetAttemptTracking();
+    }
+
+    /** Clear attempt metrics that are derived from controls and speed. */
+    resetAttemptTracking() {
+        this.currentSpeedKmh = 0;
+        this.maxSpeedKmh = 0;
+        this.corrections = 0;
+        this.harshInputCount = 0;
+        this.lastDirection = 0;
+        this.lastSteerSign = 0;
+        this.lastInput = { throttle: 0, brake: 0, steer: 0 };
     }
 
     /**
@@ -186,6 +280,147 @@ export class PracticeScene {
         this.vehicle.update(dt);
 
         this.world.step(dt);
+        this.trackAttemptState(input);
+    }
+
+    /**
+     * Track attempt-level speed and simple control transitions for scoring.
+     * @param {{ throttle: number, brake: number, steer: number }} input
+     */
+    trackAttemptState(input) {
+        const speedKmh = this.vehicle?.getCurrentSpeedKmh?.() ?? 0;
+        if (isFiniteNumber(speedKmh)) {
+            this.currentSpeedKmh = speedKmh;
+            this.maxSpeedKmh = Math.max(this.maxSpeedKmh, speedKmh);
+        }
+
+        const throttle = input.throttle - input.brake;
+        const direction = throttle > 0.05 ? 1 : throttle < -0.05 ? -1 : 0;
+        const steerSign = Math.abs(input.steer) > 0.2 ? Math.sign(input.steer) : 0;
+        const moving = this.currentSpeedKmh > MOVING_SPEED_KMH;
+
+        if (moving && direction !== 0 && this.lastDirection !== 0 && direction !== this.lastDirection) {
+            this.corrections += 1;
+        }
+        if (moving && steerSign !== 0 && this.lastSteerSign !== 0 && steerSign !== this.lastSteerSign) {
+            this.corrections += 1;
+        }
+
+        if (
+            moving
+            && (
+                Math.abs(input.steer - this.lastInput.steer) > 1.2
+                || Math.abs(input.throttle - this.lastInput.throttle) > 1.2
+                || Math.abs(input.brake - this.lastInput.brake) > 1.2
+            )
+        ) {
+            this.harshInputCount += 1;
+        }
+
+        if (direction !== 0) this.lastDirection = direction;
+        if (steerSign !== 0) this.lastSteerSign = steerSign;
+        this.lastInput = {
+            throttle: input.throttle,
+            brake: input.brake,
+            steer: input.steer,
+        };
+    }
+
+    /** @returns {{ x: number, z: number, yaw: number }} */
+    getFinalPose() {
+        const body = this.vehicle?.getChassisBody?.();
+        if (!body) {
+            return { x: NaN, z: NaN, yaw: NaN };
+        }
+
+        const quaternion = new THREE.Quaternion(
+            body.quaternion.x,
+            body.quaternion.y,
+            body.quaternion.z,
+            body.quaternion.w
+        );
+        const yaw = normalizeAngle(new THREE.Euler().setFromQuaternion(quaternion, 'YXZ').y);
+        const finalPose = {
+            x: body.position.x,
+            z: body.position.z,
+            yaw,
+        };
+
+        if (!isFiniteNumber(finalPose.x) || !isFiniteNumber(finalPose.z) || !isFiniteNumber(finalPose.yaw)) {
+            return { x: NaN, z: NaN, yaw: NaN };
+        }
+
+        return finalPose;
+    }
+
+    /**
+     * Derive plain alignment metrics from the current pose and lesson geometry.
+     * @param {object} lesson
+     * @param {{ x: number, z: number, yaw: number }} finalPose
+     * @returns {object}
+     */
+    getAlignmentSnapshot(lesson, finalPose) {
+        const goalZone = lesson?.scenario?.goalZone;
+        const alignment = lesson?.scoringRubric?.alignment;
+        if (!goalZone?.center || !alignment) return {};
+
+        const snapshot = {};
+        const local = localPoseInGoalZone(finalPose, goalZone);
+
+        if (alignment.bayCentering) {
+            snapshot.bayLateralOffset = local.x;
+        }
+        if (alignment.gapCentering) {
+            snapshot.gapLongitudinalOffset = local.z;
+        }
+        if (alignment.angleHeadingMatch) {
+            snapshot.angleHeadingError = headingDifference(finalPose.yaw, goalZone.center.yaw);
+        }
+        if (alignment.parallelHeading) {
+            snapshot.parallelHeadingError = headingDifference(finalPose.yaw, goalZone.center.yaw);
+        }
+        if (alignment.curbDistance) {
+            const curbLine = findScenarioLine(lesson, text => text.includes('curb'));
+            const centerDistance = distancePointToSegment(finalPose, curbLine?.from, curbLine?.to);
+            if (isFiniteNumber(centerDistance)) {
+                snapshot.curbDistance = Math.max(0, centerDistance - VEHICLE_HALF_WIDTH);
+            }
+        }
+        if (alignment.frontBoundaryClearance) {
+            const frontLine = findScenarioLine(lesson, text => text.includes('front'));
+            const centerDistance = distancePointToSegment(finalPose, frontLine?.from, frontLine?.to);
+            if (isFiniteNumber(centerDistance)) {
+                snapshot.frontBoundaryClearance = centerDistance - VEHICLE_HALF_LENGTH;
+            }
+        }
+
+        return snapshot;
+    }
+
+    /**
+     * Build a plain scorer attempt from the current physics state.
+     * @param {object} [lesson]
+     * @returns {object}
+     */
+    getAttemptSnapshot(lesson = LESSONS[this.mode]) {
+        const finalPose = this.getFinalPose();
+        const observationChecks = {};
+        for (const prompt of lesson?.observationPrompts ?? []) {
+            if (prompt?.id) {
+                observationChecks[prompt.id] = true;
+            }
+        }
+
+        return {
+            finalPose,
+            ...this.getAlignmentSnapshot(lesson, finalPose),
+            maxSpeedKmh: this.maxSpeedKmh,
+            harshInputCount: this.harshInputCount,
+            corrections: this.corrections,
+            contacts: [],
+            boundaryCrossings: [],
+            observationChecks,
+        };
     }
 
     /** Sync the visual mesh and camera to the physics state. */

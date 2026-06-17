@@ -58,6 +58,22 @@
                 <button type="button" data-testid="camera-side" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Side</button>
                 <button type="button" data-testid="camera-driver" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Driver POV</button>
                 <button type="button" data-testid="practice-reset" class="px-2 py-1 rounded-md bg-red-600 hover:bg-red-500 text-white text-xs font-medium transition-colors">Reset car</button>
+                <button type="button" data-testid="practice-evaluate" class="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors">Evaluate</button>
+            </div>
+            <div class="border-t border-white/10 pt-3 text-xs text-gray-200 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <span class="text-gray-400">Result</span>
+                        <div data-testid="practice-score-classification" class="text-sm font-semibold text-gray-100">Not evaluated</div>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-gray-400">Score</span>
+                        <div data-testid="practice-score-total" class="text-sm font-semibold text-gray-100">-- / 100</div>
+                    </div>
+                </div>
+                <ul data-testid="practice-score-breakdown" class="grid grid-cols-1 gap-1 text-gray-300"></ul>
+                <ul data-testid="practice-score-violations" class="space-y-1 text-gray-300"></ul>
+                <ul data-testid="practice-score-feedback" class="space-y-1 text-gray-300"></ul>
             </div>
         </div>
         <div id="practice-container" class="flex-1 mt-2 rounded-lg border border-white/10 min-h-[16rem] bg-black/10"></div>
