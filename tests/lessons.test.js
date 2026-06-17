@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
 
+const REQUIRED_CASES = [
+    ['parallel', 'Parallel'],
+    ['perpendicular', 'Perpendicular'],
+    ['angle', 'Angle'],
+    ['reverseBay', 'Reverse Bay'],
+    ['curbJudgment', 'Curb'],
+];
+
 async function waitForLessonsApp(page) {
     await page.goto('/lessons.html', { waitUntil: 'networkidle' });
     await page.waitForFunction(() => window.__lessonsAppTestApi?.isReady(), null, { timeout: 5000 });
@@ -27,17 +35,13 @@ test('narrow test API is exposed', async ({ page }) => {
     expect(ready).toBe(true);
 });
 
-test('case selector buttons exist for all three lessons', async ({ page }) => {
+test('case selector buttons exist for all required lessons', async ({ page }) => {
     await waitForLessonsApp(page);
     const count = await page.evaluate(() => window.__lessonsAppTestApi.getSelectorButtonCount());
-    expect(count).toBe(3);
+    expect(count).toBe(REQUIRED_CASES.length);
 });
 
-for (const [key, titleSubstring] of [
-    ['parallel', 'Parallel'],
-    ['perpendicular', 'Perpendicular'],
-    ['angle', 'Angle'],
-]) {
+for (const [key, titleSubstring] of REQUIRED_CASES) {
     test(`switching ${key} case updates title`, async ({ page }) => {
         await waitForLessonsApp(page);
         await page.click(`button[data-case="${key}"]`);
@@ -57,6 +61,34 @@ test('cartoon car SVG element exists after selecting a case', async ({ page }) =
     const car = page.locator('[data-testid="cartoon-car"]');
     await expect(car).toHaveCount(1);
 });
+
+for (const [key] of REQUIRED_CASES) {
+    test(`diagram renders finite wheel tracks for ${key}`, async ({ page }) => {
+        await waitForLessonsApp(page);
+        await page.click(`button[data-case="${key}"]`);
+
+        const tracks = page.locator('[data-testid="wheel-track"]');
+        await expect(tracks).toHaveCount(4);
+
+        const trackData = await tracks.evaluateAll(els =>
+            els.map(el => {
+                const points = el.getAttribute('points') ?? '';
+                return points.trim().split(/\s+/).filter(Boolean).map(pair => {
+                    const [x, y] = pair.split(',').map(Number);
+                    return { x, y };
+                });
+            })
+        );
+
+        for (const points of trackData) {
+            expect(points.length).toBeGreaterThan(0);
+            for (const p of points) {
+                expect(Number.isFinite(p.x)).toBe(true);
+                expect(Number.isFinite(p.y)).toBe(true);
+            }
+        }
+    });
+}
 
 test('wheel track polylines render after selecting a case', async ({ page }) => {
     await waitForLessonsApp(page);
@@ -205,18 +237,14 @@ test('reset practice car button exists', async ({ page }) => {
     await expect(page.locator('[data-testid="practice-reset"]')).toHaveCount(1);
 });
 
-test('switching cases updates practice scene mode', async ({ page }) => {
-    await waitForLessonsApp(page);
-    await page.click('button[data-case="parallel"]');
+for (const [key] of REQUIRED_CASES) {
+    test(`switching to ${key} updates practice scene mode`, async ({ page }) => {
+        await waitForLessonsApp(page);
+        await page.click(`button[data-case="${key}"]`);
 
-    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() !== null, null, { timeout: 5000 });
-
-    let mode = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeMode());
-    expect(mode).toBe('parallel');
-
-    await page.click('button[data-case="angle"]');
-    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeMode())).toBe('angle');
-});
+        await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeMode())).toBe(key);
+    });
+}
 
 test('reset returns practice car to current lesson start pose', async ({ page }) => {
     await waitForLessonsApp(page);
