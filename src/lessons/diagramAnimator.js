@@ -46,21 +46,6 @@ function computePathCurvature(path, t) {
 }
 
 /**
- * Estimate signed curvature around a phase pose using adjacent lesson phases.
- * @param {Array<{carPose:{x:number,z:number,yaw:number}}>} phases
- * @param {number} index
- * @returns {number}
- */
-function computePhaseCurvature(phases, index) {
-    const prev = phases[index - 1]?.carPose;
-    const next = phases[index + 1]?.carPose;
-    if (!prev || !next) return 0;
-    const ds = Math.hypot(next.x - prev.x, next.z - prev.z);
-    if (ds < 1e-6) return 0;
-    return yawDifference(next.yaw, prev.yaw) / ds;
-}
-
-/**
  * Animates a cartoon car through the phases of a parking lesson diagram.
  *
  * The animator maintains a single requestAnimationFrame loop at a time:
@@ -139,7 +124,15 @@ export class DiagramAnimator {
 
         const phase = this.phases[safeIndex];
         if (phase) {
-            const curvature = computePhaseCurvature(this.phases, safeIndex);
+            let curvature = 0;
+            if (safeIndex > 0) {
+                const prevPose = this.phases[safeIndex - 1].carPose;
+                const targetPose = phase.carPose;
+                const path = computeKinematicPath(prevPose, targetPose, 24);
+                const isReverse = isReverseSegment(prevPose, targetPose);
+                curvature = computePathCurvature(path, 1);
+                if (isReverse) curvature = -curvature;
+            }
             this.updateCarTransform(phase.carPose, curvature);
             this.updateCaption(phase.caption);
         }
