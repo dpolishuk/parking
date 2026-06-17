@@ -118,3 +118,95 @@ test('switching cases resets to the first phase', async ({ page }) => {
     const caption = await page.locator('#lesson-caption').textContent();
     expect(caption).toContain('Position beside the spot');
 });
+
+test('practice canvas appears after selecting a case', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    await page.waitForFunction(() => window.lessonsApp.practiceScene !== undefined, null, { timeout: 5000 });
+
+    const canvas = page.locator('[data-testid="practice-canvas"]');
+    await expect(canvas).toHaveCount(1);
+});
+
+test('camera preset buttons exist', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    await expect(page.locator('[data-testid="camera-top"]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="camera-side"]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="camera-driver"]')).toHaveCount(1);
+});
+
+test('reset practice car button exists', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    await expect(page.locator('[data-testid="practice-reset"]')).toHaveCount(1);
+});
+
+test('switching cases updates practice scene mode', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    await page.waitForFunction(() => window.lessonsApp.practiceScene !== undefined, null, { timeout: 5000 });
+
+    let mode = await page.evaluate(() => window.lessonsApp.practiceScene.mode);
+    expect(mode).toBe('parallel');
+
+    await page.click('button[data-case="angle"]');
+    mode = await page.evaluate(() => window.lessonsApp.practiceScene.mode);
+    expect(mode).toBe('angle');
+});
+
+test('reset returns practice car to current lesson start pose', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="perpendicular"]');
+
+    await page.waitForFunction(() => window.lessonsApp.practiceScene !== undefined, null, { timeout: 5000 });
+
+    // Drive forward to move the car from its start pose.
+    await page.keyboard.down('w');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('w');
+
+    const beforeReset = await page.evaluate(() => {
+        const body = window.lessonsApp.practiceScene.vehicle.getChassisBody();
+        return { x: body.position.x, z: body.position.z, v: body.velocity.length() };
+    });
+
+    expect(Math.abs(beforeReset.x) + Math.abs(beforeReset.z)).toBeGreaterThan(0.5);
+
+    await page.click('button[data-testid="practice-reset"]');
+    await page.waitForTimeout(1200);
+
+    const afterReset = await page.evaluate(() => {
+        const body = window.lessonsApp.practiceScene.vehicle.getChassisBody();
+        return { x: body.position.x, z: body.position.z, v: body.velocity.length() };
+    });
+
+    const startPose = await page.evaluate(() => window.lessonsApp.practiceScene.startPose);
+
+    expect(Math.abs(afterReset.x - startPose.x)).toBeLessThan(0.1);
+    expect(Math.abs(afterReset.z - startPose.z)).toBeLessThan(0.1);
+    expect(afterReset.v).toBeLessThan(0.1);
+});
+
+test('camera presets change active camera name', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    await page.waitForFunction(() => window.lessonsApp.practiceScene !== undefined, null, { timeout: 5000 });
+
+    await page.click('button[data-testid="camera-top"]');
+    let cameraName = await page.evaluate(() => window.lessonsApp.practiceScene.cameraName);
+    expect(cameraName).toBe('topDown');
+
+    await page.click('button[data-testid="camera-side"]');
+    cameraName = await page.evaluate(() => window.lessonsApp.practiceScene.cameraName);
+    expect(cameraName).toBe('side');
+
+    await page.click('button[data-testid="camera-driver"]');
+    cameraName = await page.evaluate(() => window.lessonsApp.practiceScene.cameraName);
+    expect(cameraName).toBe('driverPOV');
+});

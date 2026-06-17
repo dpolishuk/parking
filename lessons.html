@@ -51,7 +51,16 @@
     <div class="flex-1 hud-panel p-4 flex flex-col min-w-0">
         <h3 class="text-md font-semibold mb-2 text-blue-300">Phases</h3>
         <ul id="phase-list" class="space-y-2 text-sm text-gray-300 overflow-y-auto"></ul>
-        <div id="practice-container" class="flex-1 mt-4 rounded-lg border border-white/10 min-h-0 bg-black/10"></div>
+        <div class="mt-4">
+            <h3 class="text-md font-semibold mb-2 text-blue-300">Practice</h3>
+            <div class="flex flex-wrap gap-2 mb-2">
+                <button type="button" data-testid="camera-top" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Top-down</button>
+                <button type="button" data-testid="camera-side" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Side</button>
+                <button type="button" data-testid="camera-driver" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Driver POV</button>
+                <button type="button" data-testid="practice-reset" class="px-2 py-1 rounded-md bg-red-600 hover:bg-red-500 text-white text-xs font-medium transition-colors">Reset car</button>
+            </div>
+        </div>
+        <div id="practice-container" class="flex-1 mt-2 rounded-lg border border-white/10 min-h-[16rem] bg-black/10"></div>
     </div>
 </div>
 

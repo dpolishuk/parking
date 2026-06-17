@@ -1,6 +1,7 @@
 import { LESSONS } from './lessonData.js';
 import { DiagramRenderer } from './diagramRenderer.js';
 import { DiagramAnimator } from './diagramAnimator.js';
+import { PracticeScene } from './PracticeScene.js';
 
 export class LessonsApp {
     constructor() {
@@ -13,6 +14,7 @@ export class LessonsApp {
         this.activeCase = null;
         this.renderer = null;
         this.animator = null;
+        this.practiceScene = null;
 
         this.playButton = document.querySelector('[data-testid="play-button"]');
         this.pauseButton = document.querySelector('[data-testid="pause-button"]');
@@ -21,9 +23,15 @@ export class LessonsApp {
         this.nextButton = document.querySelector('[data-testid="next-button"]');
         this.scrubberEl = document.querySelector('[data-testid="phase-scrubber"]');
 
+        this.cameraTopButton = document.querySelector('[data-testid="camera-top"]');
+        this.cameraSideButton = document.querySelector('[data-testid="camera-side"]');
+        this.cameraDriverButton = document.querySelector('[data-testid="camera-driver"]');
+        this.practiceResetButton = document.querySelector('[data-testid="practice-reset"]');
+
         this.validateContainers();
         this.renderSelector();
         this.wireControls();
+        this.initPracticeScene();
     }
 
     validateContainers() {
@@ -112,6 +120,30 @@ export class LessonsApp {
         if (this.nextButton) {
             this.nextButton.addEventListener('click', () => this.animator?.nextPhase());
         }
+
+        if (this.cameraTopButton) {
+            this.cameraTopButton.addEventListener('click', () => this.practiceScene?.setCamera('topDown'));
+        }
+        if (this.cameraSideButton) {
+            this.cameraSideButton.addEventListener('click', () => this.practiceScene?.setCamera('side'));
+        }
+        if (this.cameraDriverButton) {
+            this.cameraDriverButton.addEventListener('click', () => this.practiceScene?.setCamera('driverPOV'));
+        }
+        if (this.practiceResetButton) {
+            this.practiceResetButton.addEventListener('click', () => this.practiceScene?.reset());
+        }
+    }
+
+    initPracticeScene() {
+        const validKeys = Object.keys(LESSONS).filter(key => this.isValidLesson(LESSONS[key], key));
+        const initialMode = validKeys.length > 0 ? validKeys[0] : 'parallel';
+
+        try {
+            this.practiceScene = new PracticeScene('practice-container', initialMode);
+        } catch (error) {
+            console.error('Failed to initialize practice scene:', error);
+        }
     }
 
     selectCase(key) {
@@ -134,6 +166,7 @@ export class LessonsApp {
         console.log('Lesson phases:', normalizedPhases);
 
         this.renderDiagram(key, { ...lesson, phases: normalizedPhases });
+        this.practiceScene?.setMode(key);
     }
 
     renderDiagram(key, lesson) {

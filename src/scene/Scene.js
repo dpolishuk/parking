@@ -4,6 +4,9 @@ export class Scene {
     constructor(containerId = 'canvas-container') {
         this.container = document.getElementById(containerId);
 
+        const width = this.container?.clientWidth || window.innerWidth;
+        const height = this.container?.clientHeight || window.innerHeight;
+
         // Scene
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x1a1a2e);
@@ -12,14 +15,14 @@ export class Scene {
         // Camera
         this.camera = new THREE.PerspectiveCamera(
             60,
-            window.innerWidth / window.innerHeight,
+            width / height,
             0.1,
             1000
         );
 
         // Renderer
         this.renderer = new THREE.WebGLRenderer({ antialias: true });
-        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setSize(width, height);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -97,6 +100,11 @@ export class Scene {
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(width, height);
+    }
+
+    resizeToContainer() {
+        if (!this.container) return;
+        this.resize(this.container.clientWidth, this.container.clientHeight);
     }
 
     render() {
