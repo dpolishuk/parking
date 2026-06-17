@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 
+/**
+ * Three.js scene wrapper used by both the main simulator and the practice pane.
+ *
+ * Scene handles renderer creation, lighting, ground, and camera follow logic.
+ * Call dispose() to remove the canvas and release renderer resources.
+ */
 export class Scene {
+    /**
+     * @param {string} [containerId='canvas-container']
+     */
     constructor(containerId = 'canvas-container') {
         this.container = document.getElementById(containerId);
 
@@ -40,6 +49,7 @@ export class Scene {
         this.cameraTarget = new THREE.Vector3();
     }
 
+    /** Add ambient and directional lights to the scene. */
     setupLights() {
         const ambient = new THREE.AmbientLight(0xffffff, 0.4);
         this.scene.add(ambient);
@@ -60,6 +70,7 @@ export class Scene {
         this.sunLight = dir;
     }
 
+    /** Create the ground plane and grid helper. */
     createGround() {
         const geometry = new THREE.PlaneGeometry(200, 200);
         const material = new THREE.MeshStandardMaterial({
@@ -80,12 +91,20 @@ export class Scene {
         this.scene.add(grid);
     }
 
+    /**
+     * Add an object to the scene.
+     * @param {THREE.Object3D} object
+     */
     add(object) {
         this.scene.add(object);
     }
 
+    /**
+     * Smoothly follow the car from behind and above.
+     * @param {THREE.Vector3} position
+     * @param {THREE.Quaternion} quaternion
+     */
     setCameraTarget(position, quaternion) {
-        // Smoothly follow the car from behind and above
         const offset = new THREE.Vector3(-8, 5, 0);
         offset.applyQuaternion(quaternion);
 
@@ -96,22 +115,45 @@ export class Scene {
         this.camera.lookAt(this.cameraTarget);
     }
 
+    /**
+     * Resize the renderer and update the camera aspect ratio.
+     * @param {number} width
+     * @param {number} height
+     */
     resize(width, height) {
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(width, height);
     }
 
+    /** Resize the renderer to match the container's current dimensions. */
     resizeToContainer() {
         if (!this.container) return;
         this.resize(this.container.clientWidth, this.container.clientHeight);
     }
 
+    /** Render one frame. */
     render() {
         this.renderer.render(this.scene, this.camera);
     }
 
+    /** @returns {HTMLCanvasElement} */
     getDomElement() {
         return this.renderer.domElement;
+    }
+
+    /**
+     * Remove the canvas from the DOM and release Three.js renderer resources.
+     */
+    dispose() {
+        if (this.renderer) {
+            this.renderer.dispose();
+            const canvas = this.renderer.domElement;
+            if (canvas && canvas.parentNode) {
+                canvas.parentNode.removeChild(canvas);
+            }
+        }
+        this.renderer = null;
+        this.container = null;
     }
 }

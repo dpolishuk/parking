@@ -1,3 +1,5 @@
+import { poseToSvgTransform } from './svgUtils.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function createSvgElement(tag, attrs = {}) {
@@ -8,13 +10,10 @@ function createSvgElement(tag, attrs = {}) {
     return el;
 }
 
-function poseToSvgTransform(pose) {
-    const x = pose.x;
-    const y = -pose.z;
-    const angle = -(pose.yaw * 180) / Math.PI;
-    return `translate(${x.toFixed(3)}, ${y.toFixed(3)}) rotate(${angle.toFixed(3)})`;
-}
-
+/**
+ * Renders the SVG diagram for a parking lesson, including road markings,
+ * the ideal path, reference cars, and the animated cartoon car.
+ */
 export class DiagramRenderer {
     constructor(container, lessonKey, lesson) {
         this.container = container;
@@ -177,11 +176,5 @@ export class DiagramRenderer {
         }
 
         return group;
-    }
-
-    setCarPose(pose) {
-        if (this.carGroup) {
-            this.carGroup.setAttribute('transform', poseToSvgTransform(pose));
-        }
     }
 }

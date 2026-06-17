@@ -1,9 +1,4 @@
-function poseToSvgTransform(pose) {
-    const x = pose.x;
-    const y = -pose.z;
-    const angle = -(pose.yaw * 180) / Math.PI;
-    return `translate(${x.toFixed(3)}, ${y.toFixed(3)}) rotate(${angle.toFixed(3)})`;
-}
+import { poseToSvgTransform } from './svgUtils.js';
 
 function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
@@ -13,7 +8,21 @@ function lerp(a, b, t) {
     return a + (b - a) * t;
 }
 
+/**
+ * Animates a cartoon car through the phases of a parking lesson diagram.
+ *
+ * The animator maintains a single requestAnimationFrame loop at a time:
+ * calling play() cancels any existing animation frame before starting a new
+ * loop, so repeated play/pause/next actions cannot spawn overlapping loops.
+ */
 export class DiagramAnimator {
+    /**
+     * @param {SVGGElement} carGroup - SVG group that represents the car.
+     * @param {HTMLElement|null} captionEl - Element that displays the phase caption.
+     * @param {HTMLElement|null} phaseListEl - List element used for phase selection.
+     * @param {HTMLInputElement|null} scrubberEl - Range input used as a phase scrubber.
+     * @param {{ phases: Array<{ id: string, caption: string, carPose: { x: number, z: number, yaw: number } }> }} lesson
+     */
     constructor(carGroup, captionEl, phaseListEl, scrubberEl, lesson) {
         this.carGroup = carGroup;
         this.captionEl = captionEl;
@@ -34,6 +43,7 @@ export class DiagramAnimator {
         this.setPose(0, false);
     }
 
+    /** Build the clickable phase list in the sidebar. */
     setupPhaseList() {
         if (!this.phaseListEl) return;
         this.phaseListEl.innerHTML = '';
@@ -49,6 +59,7 @@ export class DiagramAnimator {
         }
     }
 
+    /** Configure the range scrubber to match the number of phases. */
     setupScrubber() {
         if (!this.scrubberEl) return;
         this.scrubberEl.min = '0';
@@ -65,6 +76,11 @@ export class DiagramAnimator {
         });
     }
 
+    /**
+     * Jump directly to a phase without animating.
+     * @param {number} index - Phase index.
+     * @param {boolean} [animate] - Unused; kept for API compatibility.
+     */
     setPose(index, animate = false) {
         const safeIndex = clamp(index, 0, Math.max(0, this.phases.length - 1));
         this.phaseIndex = safeIndex;
@@ -79,18 +95,27 @@ export class DiagramAnimator {
         this.updateScrubber(safeIndex);
     }
 
+    /**
+     * Apply a car pose to the SVG car group.
+     * @param {{ x: number, z: number, yaw: number }} pose
+     */
     updateCarTransform(pose) {
         if (this.carGroup) {
             this.carGroup.setAttribute('transform', poseToSvgTransform(pose));
         }
     }
 
+    /**
+     * Update the phase caption text.
+     * @param {string} [caption]
+     */
     updateCaption(caption) {
         if (this.captionEl) {
             this.captionEl.textContent = caption ?? '';
         }
     }
 
+    /** Highlight the active phase in the list. */
     highlightPhase(index) {
         if (!this.phaseListEl) return;
 
@@ -106,21 +131,26 @@ export class DiagramAnimator {
         }
     }
 
+    /** Sync the scrubber value with the current phase. */
     updateScrubber(index) {
         if (this.scrubberEl) {
             this.scrubberEl.value = index.toString();
         }
     }
 
+    /** Start playing through the phases. Safe to call multiple times. */
     play() {
         if (this.isPlaying || this.phases.length < 2) return;
+        this.pause();
         this.isPlaying = true;
         this.transitionStartTime = null;
         this.tick();
     }
 
+    /** Pause playback and cancel any pending animation frame. */
     pause() {
         this.isPlaying = false;
+        this.isTransitioning = false;
         this.transitionStartTime = null;
         if (this.animationFrameId) {
             cancelAnimationFrame(this.animationFrameId);
@@ -128,11 +158,13 @@ export class DiagramAnimator {
         }
     }
 
+    /** Stop playback and return to the first phase. */
     rewind() {
         this.pause();
         this.setPose(0, false);
     }
 
+    /** Move to the next phase with a short animation. */
     nextPhase() {
         if (this.isTransitioning) return;
         this.pause();
@@ -141,6 +173,7 @@ export class DiagramAnimator {
         }
     }
 
+    /** Move to the previous phase with a short animation. */
     prevPhase() {
         if (this.isTransitioning) return;
         this.pause();
@@ -149,6 +182,10 @@ export class DiagramAnimator {
         }
     }
 
+    /**
+     * Jump directly to a phase.
+     * @param {number} index
+     */
     seekToPhase(index) {
         if (this.isTransitioning) return;
         const safeIndex = clamp(index, 0, Math.max(0, this.phases.length - 1));
@@ -156,6 +193,11 @@ export class DiagramAnimator {
         this.setPose(safeIndex, false);
     }
 
+    /**
+     * Animate from the current phase to a target phase.
+     * Only one transition loop can run at a time.
+     * @param {number} targetIndex
+     */
     animateToPhase(targetIndex) {
         if (this.isTransitioning) return;
         this.isTransitioning = true;
@@ -183,15 +225,17 @@ export class DiagramAnimator {
             this.updateCarTransform(pose);
 
             if (t < 1) {
-                requestAnimationFrame(step);
+                this.animationFrameId = requestAnimationFrame(step);
             } else {
                 this.isTransitioning = false;
+                this.animationFrameId = null;
             }
         };
 
-        requestAnimationFrame(step);
+        this.animationFrameId = requestAnimationFrame(step);
     }
 
+    /** Internal animation loop used during playback. */
     tick() {
         if (!this.isPlaying) return;
 

@@ -3,6 +3,14 @@ import { DiagramRenderer } from './diagramRenderer.js';
 import { DiagramAnimator } from './diagramAnimator.js';
 import { PracticeScene } from './PracticeScene.js';
 
+/**
+ * Main application controller for the parking lessons page.
+ *
+ * LessonsApp wires together the lesson selector, SVG diagram renderer,
+ * diagram animator, and the interactive practice scene. It exposes a narrow
+ * test API on window.__lessonsAppTestApi so tests can inspect internal state
+ * without reaching into the full application object.
+ */
 export class LessonsApp {
     constructor() {
         this.diagramContainer = document.getElementById('diagram-container');
@@ -32,29 +40,32 @@ export class LessonsApp {
         this.renderSelector();
         this.wireControls();
         this.initPracticeScene();
+        this.installTestApi();
     }
 
+    /**
+     * Fail fast if the page is missing the required diagram or practice
+     * containers. This prevents cryptic failures later during rendering.
+     */
     validateContainers() {
         if (!this.diagramContainer) {
-            console.error('Missing #diagram-container element');
+            throw new Error('Missing required element #diagram-container');
         }
         if (!this.practiceContainer) {
-            console.error('Missing #practice-container element');
-        }
-        if (!this.captionEl) {
-            console.error('Missing #lesson-caption element');
-        }
-        if (!this.phaseListEl) {
-            console.error('Missing #phase-list element');
+            throw new Error('Missing required element #practice-container');
         }
     }
 
+    /**
+     * Normalize raw phase data into a safe shape with x, z, yaw defaults.
+     * @param {any} phase
+     * @returns {{ id: string, caption: string, carPose: { x: number, z: number, yaw: number } }}
+     */
     normalizePhase(phase) {
         const normalized = {
             id: phase?.id ?? 'unknown',
             caption: phase?.caption ?? '',
             carPose: { x: 0, z: 0, yaw: 0 },
-            steer: phase?.steer ?? 0,
         };
 
         if (phase && typeof phase.carPose === 'object' && phase.carPose !== null) {
@@ -72,6 +83,12 @@ export class LessonsApp {
         return normalized;
     }
 
+    /**
+     * Validate that a lesson has at least one phase.
+     * @param {any} lesson
+     * @param {string} key
+     * @returns {boolean}
+     */
     isValidLesson(lesson, key) {
         if (!lesson || !Array.isArray(lesson.phases) || lesson.phases.length === 0) {
             console.warn(`Lesson "${key}" has no phases and will be skipped`);
@@ -80,6 +97,7 @@ export class LessonsApp {
         return true;
     }
 
+    /** Render the lesson selector buttons. */
     renderSelector() {
         if (!this.selectorEl) return;
 
@@ -104,6 +122,7 @@ export class LessonsApp {
         }
     }
 
+    /** Wire DOM controls to app methods. */
     wireControls() {
         if (this.playButton) {
             this.playButton.addEventListener('click', () => this.animator?.play());
@@ -135,6 +154,7 @@ export class LessonsApp {
         }
     }
 
+    /** Create the practice scene using the first valid lesson as the default. */
     initPracticeScene() {
         const validKeys = Object.keys(LESSONS).filter(key => this.isValidLesson(LESSONS[key], key));
         const initialMode = validKeys.length > 0 ? validKeys[0] : 'parallel';
@@ -146,6 +166,10 @@ export class LessonsApp {
         }
     }
 
+    /**
+     * Select a lesson case and update the diagram and practice scene.
+     * @param {string} key
+     */
     selectCase(key) {
         if (this.activeCase === key) return;
 
@@ -169,6 +193,11 @@ export class LessonsApp {
         this.practiceScene?.setMode(key);
     }
 
+    /**
+     * Render (or re-render) the SVG diagram for the selected lesson.
+     * @param {string} key
+     * @param {{ title: string, phases: Array<any> }} lesson
+     */
     renderDiagram(key, lesson) {
         if (!this.diagramContainer) {
             console.error('Cannot render diagram: missing container');
@@ -196,8 +225,44 @@ export class LessonsApp {
             lesson
         );
     }
+
+    /**
+     * Expose a narrow test API. The full LessonsApp object is not published
+     * on window to avoid leaking internals to production code.
+     */
+    installTestApi() {
+        window.__lessonsAppTestApi = {
+            isReady: () => true,
+            getTitle: () => this.titleEl?.textContent ?? '',
+            getCaption: () => this.captionEl?.textContent ?? '',
+            getPhaseIndex: () => this.animator?.phaseIndex ?? 0,
+            getSelectorButtonCount: () => this.selectorEl?.querySelectorAll('button').length ?? 0,
+            getScrubberMax: () => parseInt(this.scrubberEl?.max ?? '0', 10),
+            selectCase: (key) => this.selectCase(key),
+            play: () => this.animator?.play(),
+            pause: () => this.animator?.pause(),
+            nextPhase: () => this.animator?.nextPhase(),
+            previousPhase: () => this.animator?.prevPhase(),
+            rewind: () => this.animator?.rewind(),
+            getPracticeMode: () => this.practiceScene?.mode ?? null,
+            getPracticeStartPose: () => this.practiceScene?.startPose ?? null,
+            getPracticeChassisState: () => {
+                const body = this.practiceScene?.vehicle?.getChassisBody();
+                if (!body) return null;
+                return {
+                    x: body.position.x,
+                    y: body.position.y,
+                    z: body.position.z,
+                    v: body.velocity.length(),
+                };
+            },
+            setPracticeCamera: (name) => this.practiceScene?.setCamera(name),
+            getPracticeCameraName: () => this.practiceScene?.cameraName ?? null,
+            resetPracticeCar: () => this.practiceScene?.reset(),
+        };
+    }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    window.lessonsApp = new LessonsApp();
+    new LessonsApp();
 });

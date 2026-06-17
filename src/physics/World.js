@@ -57,4 +57,13 @@ export class World {
     getWorld() {
         return this.world;
     }
+
+    /** Remove every body from the physics world so it can be garbage collected. */
+    clear() {
+        const bodies = this.world.bodies.slice();
+        for (const body of bodies) {
+            this.world.removeBody(body);
+        }
+        this.groundBody = null;
+    }
 }

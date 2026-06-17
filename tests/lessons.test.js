@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 async function waitForLessonsApp(page) {
     await page.goto('/lessons.html', { waitUntil: 'networkidle' });
-    await page.waitForFunction(() => window.lessonsApp !== undefined, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__lessonsAppTestApi?.isReady(), null, { timeout: 5000 });
 }
 
 test('lessons page loads without console errors', async ({ page }) => {
@@ -21,38 +21,29 @@ test('lessons page loads without console errors', async ({ page }) => {
     }
 });
 
-test('window.lessonsApp is exposed', async ({ page }) => {
+test('narrow test API is exposed', async ({ page }) => {
     await waitForLessonsApp(page);
-    const app = await page.evaluate(() => window.lessonsApp);
-    expect(app).not.toBeNull();
+    const ready = await page.evaluate(() => window.__lessonsAppTestApi?.isReady());
+    expect(ready).toBe(true);
 });
 
 test('case selector buttons exist for all three lessons', async ({ page }) => {
     await waitForLessonsApp(page);
-    const buttons = page.locator('[data-testid="case-selector"] button');
-    await expect(buttons).toHaveCount(3);
+    const count = await page.evaluate(() => window.__lessonsAppTestApi.getSelectorButtonCount());
+    expect(count).toBe(3);
 });
 
-test('switching parallel case updates title', async ({ page }) => {
-    await waitForLessonsApp(page);
-    await page.click('button[data-case="parallel"]');
-    const title = await page.locator('#lesson-title').textContent();
-    expect(title).toContain('Parallel');
-});
-
-test('switching perpendicular case updates title', async ({ page }) => {
-    await waitForLessonsApp(page);
-    await page.click('button[data-case="perpendicular"]');
-    const title = await page.locator('#lesson-title').textContent();
-    expect(title).toContain('Perpendicular');
-});
-
-test('switching angle case updates title', async ({ page }) => {
-    await waitForLessonsApp(page);
-    await page.click('button[data-case="angle"]');
-    const title = await page.locator('#lesson-title').textContent();
-    expect(title).toContain('Angle');
-});
+for (const [key, titleSubstring] of [
+    ['parallel', 'Parallel'],
+    ['perpendicular', 'Perpendicular'],
+    ['angle', 'Angle'],
+]) {
+    test(`switching ${key} case updates title`, async ({ page }) => {
+        await waitForLessonsApp(page);
+        await page.click(`button[data-case="${key}"]`);
+        await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getTitle())).toContain(titleSubstring);
+    });
+}
 
 test('index links to lessons', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
@@ -71,14 +62,12 @@ test('clicking Play advances the animation', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
 
-    const phaseIndex = await page.evaluate(() => window.lessonsApp.animator.phaseIndex);
-    expect(phaseIndex).toBe(0);
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPhaseIndex())).toBe(0);
 
     await page.click('button[data-testid="play-button"]');
-    await page.waitForFunction(() => window.lessonsApp.animator.phaseIndex > 0, null, { timeout: 5000 });
-
-    const advancedPhase = await page.evaluate(() => window.lessonsApp.animator.phaseIndex);
-    expect(advancedPhase).toBeGreaterThan(0);
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPhaseIndex()), {
+        timeout: 5000,
+    }).toBeGreaterThan(0);
 });
 
 test('seeking to a phase updates the caption', async ({ page }) => {
@@ -86,19 +75,14 @@ test('seeking to a phase updates the caption', async ({ page }) => {
     await page.click('button[data-case="perpendicular"]');
 
     await page.click('button[data-testid="next-button"]');
-    await page.waitForTimeout(100);
-
-    const caption = await page.locator('#lesson-caption').textContent();
-    expect(caption).toContain('Turn into the space');
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getCaption())).toContain('Turn into the space');
 });
 
 test('scrubber has the correct number of phases', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="angle"]');
 
-    const scrubber = page.locator('input[data-testid="phase-scrubber"]');
-    await expect(scrubber).toHaveCount(1);
-    const max = await scrubber.evaluate(el => parseInt(el.max, 10));
+    const max = await page.evaluate(() => window.__lessonsAppTestApi.getScrubberMax());
     expect(max).toBe(2);
 });
 
@@ -106,16 +90,13 @@ test('switching cases resets to the first phase', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
     await page.click('button[data-testid="next-button"]');
-    await page.waitForTimeout(100);
 
-    let phaseIndex = await page.evaluate(() => window.lessonsApp.animator.phaseIndex);
-    expect(phaseIndex).toBe(1);
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPhaseIndex())).toBe(1);
 
     await page.click('button[data-case="perpendicular"]');
-    phaseIndex = await page.evaluate(() => window.lessonsApp.animator.phaseIndex);
-    expect(phaseIndex).toBe(0);
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPhaseIndex())).toBe(0);
 
-    const caption = await page.locator('#lesson-caption').textContent();
+    const caption = await page.evaluate(() => window.__lessonsAppTestApi.getCaption());
     expect(caption).toContain('Position beside the spot');
 });
 
@@ -123,7 +104,7 @@ test('practice canvas appears after selecting a case', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
 
-    await page.waitForFunction(() => window.lessonsApp.practiceScene !== undefined, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() !== null, null, { timeout: 5000 });
 
     const canvas = page.locator('[data-testid="practice-canvas"]');
     await expect(canvas).toHaveCount(1);
@@ -149,64 +130,50 @@ test('switching cases updates practice scene mode', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
 
-    await page.waitForFunction(() => window.lessonsApp.practiceScene !== undefined, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() !== null, null, { timeout: 5000 });
 
-    let mode = await page.evaluate(() => window.lessonsApp.practiceScene.mode);
+    let mode = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeMode());
     expect(mode).toBe('parallel');
 
     await page.click('button[data-case="angle"]');
-    mode = await page.evaluate(() => window.lessonsApp.practiceScene.mode);
-    expect(mode).toBe('angle');
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeMode())).toBe('angle');
 });
 
 test('reset returns practice car to current lesson start pose', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="perpendicular"]');
 
-    await page.waitForFunction(() => window.lessonsApp.practiceScene !== undefined, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() !== null, null, { timeout: 5000 });
 
     // Drive forward to move the car from its start pose.
     await page.keyboard.down('w');
-    await page.waitForTimeout(1500);
+    await expect.poll(async () => {
+        const state = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeChassisState());
+        return Math.abs(state.x) + Math.abs(state.z);
+    }, { timeout: 3000 }).toBeGreaterThan(0.5);
     await page.keyboard.up('w');
 
-    const beforeReset = await page.evaluate(() => {
-        const body = window.lessonsApp.practiceScene.vehicle.getChassisBody();
-        return { x: body.position.x, z: body.position.z, v: body.velocity.length() };
-    });
-
-    expect(Math.abs(beforeReset.x) + Math.abs(beforeReset.z)).toBeGreaterThan(0.5);
-
     await page.click('button[data-testid="practice-reset"]');
-    await page.waitForTimeout(1200);
 
-    const afterReset = await page.evaluate(() => {
-        const body = window.lessonsApp.practiceScene.vehicle.getChassisBody();
-        return { x: body.position.x, z: body.position.z, v: body.velocity.length() };
-    });
-
-    const startPose = await page.evaluate(() => window.lessonsApp.practiceScene.startPose);
-
-    expect(Math.abs(afterReset.x - startPose.x)).toBeLessThan(0.1);
-    expect(Math.abs(afterReset.z - startPose.z)).toBeLessThan(0.1);
-    expect(afterReset.v).toBeLessThan(0.1);
+    await expect.poll(async () => page.evaluate(() => {
+        const state = window.__lessonsAppTestApi.getPracticeChassisState();
+        const start = window.__lessonsAppTestApi.getPracticeStartPose();
+        return Math.abs(state.x - start.x) + Math.abs(state.z - start.z) + state.v;
+    }), { timeout: 3000 }).toBeLessThan(0.1);
 });
 
 test('camera presets change active camera name', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
 
-    await page.waitForFunction(() => window.lessonsApp.practiceScene !== undefined, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() !== null, null, { timeout: 5000 });
 
     await page.click('button[data-testid="camera-top"]');
-    let cameraName = await page.evaluate(() => window.lessonsApp.practiceScene.cameraName);
-    expect(cameraName).toBe('topDown');
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeCameraName())).toBe('topDown');
 
     await page.click('button[data-testid="camera-side"]');
-    cameraName = await page.evaluate(() => window.lessonsApp.practiceScene.cameraName);
-    expect(cameraName).toBe('side');
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeCameraName())).toBe('side');
 
     await page.click('button[data-testid="camera-driver"]');
-    cameraName = await page.evaluate(() => window.lessonsApp.practiceScene.cameraName);
-    expect(cameraName).toBe('driverPOV');
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeCameraName())).toBe('driverPOV');
 });

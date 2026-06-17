@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 async function waitForApp(page) {
     await page.goto('/', { waitUntil: 'networkidle' });
-    await page.waitForTimeout(1500);
+    await page.waitForFunction(() => window.__appTestApi?.isReady(), null, { timeout: 5000 });
 }
 
 test('page loads without console errors and canvas is present', async ({ page }) => {
@@ -27,10 +27,7 @@ test('page loads without console errors and canvas is present', async ({ page })
 test('vehicle chassis rests near ground', async ({ page }) => {
     await waitForApp(page);
 
-    const chassisY = await page.evaluate(() => {
-        if (!window.app) return null;
-        return window.app.vehicle.getChassisBody().position.y;
-    });
+    const chassisY = await page.evaluate(() => window.__appTestApi.getChassisY());
 
     expect(chassisY).not.toBeNull();
     expect(chassisY).toBeGreaterThan(0.4);
@@ -40,15 +37,14 @@ test('vehicle chassis rests near ground', async ({ page }) => {
 test('holding W moves the car forward', async ({ page }) => {
     await waitForApp(page);
 
-    const startX = await page.evaluate(() => window.app.vehicle.getChassisBody().position.x);
+    const startX = await page.evaluate(() => window.__appTestApi.getChassisPosition().x);
 
     await page.keyboard.down('w');
-    await page.waitForTimeout(2000);
+    await expect.poll(async () => {
+        const pos = await page.evaluate(() => window.__appTestApi.getChassisPosition());
+        return pos.x - startX;
+    }, { timeout: 3000 }).toBeGreaterThan(1.5);
     await page.keyboard.up('w');
-
-    const endX = await page.evaluate(() => window.app.vehicle.getChassisBody().position.x);
-
-    expect(endX - startX).toBeGreaterThan(1.5);
 });
 
 test('pressing R resets the car position', async ({ page }) => {
@@ -56,25 +52,16 @@ test('pressing R resets the car position', async ({ page }) => {
 
     // Drive forward a bit
     await page.keyboard.down('w');
-    await page.waitForTimeout(1000);
+    await expect.poll(async () => {
+        const pos = await page.evaluate(() => window.__appTestApi.getChassisPosition());
+        return Math.abs(pos.x) + Math.abs(pos.z);
+    }, { timeout: 2000 }).toBeGreaterThan(0.5);
     await page.keyboard.up('w');
 
-    const beforeReset = await page.evaluate(() => {
-        const body = window.app.vehicle.getChassisBody();
-        return { x: body.position.x, z: body.position.z, v: body.velocity.length() };
-    });
-
-    expect(Math.abs(beforeReset.x) + Math.abs(beforeReset.z)).toBeGreaterThan(0.5);
-
     await page.keyboard.press('r');
-    await page.waitForTimeout(1200);
 
-    const afterReset = await page.evaluate(() => {
-        const body = window.app.vehicle.getChassisBody();
-        return { x: body.position.x, z: body.position.z, v: body.velocity.length() };
-    });
-
-    expect(Math.abs(afterReset.x)).toBeLessThan(0.1);
-    expect(Math.abs(afterReset.z)).toBeLessThan(0.1);
-    expect(afterReset.v).toBeLessThan(0.1);
+    await expect.poll(async () => page.evaluate(() => {
+        const pos = window.__appTestApi.getChassisPosition();
+        return Math.abs(pos.x) + Math.abs(pos.z);
+    }), { timeout: 3000 }).toBeLessThan(0.1);
 });

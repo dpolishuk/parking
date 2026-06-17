@@ -9,7 +9,18 @@ import { LESSONS } from './lessonData.js';
 
 const MAX_ACCUMULATED_TIME = 0.25;
 
+/**
+ * Interactive 3D practice scene for the lessons page.
+ *
+ * PracticeScene owns a Three.js renderer, a Cannon-es physics world, and a
+ * raycast vehicle. Its dispose() method tears down all of these resources so
+ * that the scene can be recreated without leaking memory or event listeners.
+ */
 export class PracticeScene {
+    /**
+     * @param {string} [containerId='practice-container']
+     * @param {string} [initialMode='parallel']
+     */
     constructor(containerId = 'practice-container', initialMode = 'parallel') {
         this.mode = null;
         this.cameraName = 'topDown';
@@ -18,6 +29,7 @@ export class PracticeScene {
         this.clock = new THREE.Clock();
         this.accumulator = 0;
         this.isDisposed = false;
+        this.animationFrameId = null;
 
         this.input = new KeyboardInput();
         this.world = new World();
@@ -29,17 +41,27 @@ export class PracticeScene {
 
         this.vehicle = null;
 
+        this._onResize = this.handleResize.bind(this);
         this.setupResize();
         this.setMode(initialMode);
         this.loop();
     }
 
+    /** Attach the window resize listener. */
     setupResize() {
-        window.addEventListener('resize', () => {
-            this.scene.resizeToContainer();
-        });
+        window.addEventListener('resize', this._onResize);
     }
 
+    /** Resize the renderer when the window or container changes size. */
+    handleResize() {
+        this.scene?.resizeToContainer();
+    }
+
+    /**
+     * Derive the starting pose for a lesson from its first phase.
+     * @param {string} mode
+     * @returns {{ x: number, y: number, z: number, yaw: number }}
+     */
     getStartPose(mode) {
         const lesson = LESSONS[mode];
         const pose = lesson?.phases?.[0]?.carPose ?? { x: 0, z: 0, yaw: 0 };
@@ -51,6 +73,10 @@ export class PracticeScene {
         };
     }
 
+    /**
+     * Switch the practice scene to a different lesson mode.
+     * @param {string} mode
+     */
     setMode(mode) {
         if (!LESSONS[mode]) {
             console.warn('Unknown practice mode:', mode);
@@ -76,11 +102,16 @@ export class PracticeScene {
         this.applyCameraPreset(this.cameraName);
     }
 
+    /** Reset the vehicle to the current lesson start pose. */
     reset() {
         this.vehicle?.reset();
         this.applyCameraPreset(this.cameraName);
     }
 
+    /**
+     * Change the active camera preset.
+     * @param {string} name
+     */
     setCamera(name) {
         if (!CameraPresets[name]) {
             console.warn('Unknown camera preset:', name);
@@ -90,6 +121,10 @@ export class PracticeScene {
         this.applyCameraPreset(name);
     }
 
+    /**
+     * Apply a named camera preset relative to the vehicle.
+     * @param {string} name
+     */
     applyCameraPreset(name) {
         if (!this.vehicle) return;
 
@@ -109,9 +144,10 @@ export class PracticeScene {
         CameraPresets[name].apply(this.scene.camera, position, quaternion);
     }
 
+    /** Main simulation loop. */
     loop() {
         if (this.isDisposed) return;
-        requestAnimationFrame(() => this.loop());
+        this.animationFrameId = requestAnimationFrame(() => this.loop());
 
         const dt = Math.min(this.clock.getDelta(), MAX_ACCUMULATED_TIME);
         this.accumulator += dt;
@@ -125,6 +161,10 @@ export class PracticeScene {
         this.scene.render();
     }
 
+    /**
+     * Step physics and vehicle input.
+     * @param {number} dt
+     */
     updatePhysics(dt) {
         const input = this.input.getInput();
 
@@ -141,6 +181,7 @@ export class PracticeScene {
         this.world.step(dt);
     }
 
+    /** Sync the visual mesh and camera to the physics state. */
     updateVisuals() {
         const chassisBody = this.vehicle.getChassisBody();
         const vehicle = this.vehicle.getVehicle();
@@ -149,8 +190,41 @@ export class PracticeScene {
         this.applyCameraPreset(this.cameraName);
     }
 
+    /**
+     * Dispose of all owned resources: cancel the animation loop, remove event
+     * listeners, remove the canvas, dispose the renderer, and tear down the
+     * physics world.
+     */
     dispose() {
         this.isDisposed = true;
+
+        if (this.animationFrameId) {
+            cancelAnimationFrame(this.animationFrameId);
+            this.animationFrameId = null;
+        }
+
         this.input?.destroy();
+        window.removeEventListener('resize', this._onResize);
+
+        if (this.vehicle) {
+            const vehicle = this.vehicle.getVehicle();
+            const world = this.world?.getWorld();
+            if (vehicle && world && typeof vehicle.removeFromWorld === 'function') {
+                try {
+                    vehicle.removeFromWorld(world);
+                } catch (error) {
+                    console.warn('Failed to remove vehicle from physics world:', error);
+                }
+            }
+            this.vehicle = null;
+        }
+
+        this.scene?.dispose();
+        this.world?.clear();
+
+        this.input = null;
+        this.scene = null;
+        this.world = null;
+        this.carMesh = null;
     }
 }
