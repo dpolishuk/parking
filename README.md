@@ -46,7 +46,7 @@ server automatically.
 │       ├── main.js         # LessonsApp controller
 │       ├── lessonData.js   # Lesson definitions
 │       ├── svgUtils.js     # Shared SVG transform helpers
-    │       ├── kinematicPath.js # Heading-aware path interpolation
+│       ├── kinematicPath.js # Heading-aware path interpolation
 │       ├── diagramRenderer.js
 │       ├── diagramAnimator.js
 │       ├── ackermannTracks.js
