@@ -151,15 +151,15 @@ export const LESSONS = {
                 headingTolerance: 0.12,
             },
             boundaries: [
-                line('curb-line', 'line', { x: -5.2, z: -1 }, { x: -5.2, z: 9 }),
-                line('traffic-lane-edge', 'line', { x: 1.5, z: -1 }, { x: 1.5, z: 9 }),
+                line('curb-line', 'line', { x: -5.2, z: -1 }, { x: -5.2, z: 13.8 }),
+                line('traffic-lane-edge', 'line', { x: 1.5, z: -1 }, { x: 1.5, z: 13.8 }),
             ],
             obstacles: [
-                vehicle('front-reference-car', 'reference-vehicle', -4, 9.5, 0),
+                vehicle('front-reference-car', 'reference-vehicle', -4, 11.4, 0),
                 vehicle('rear-reference-car', 'reference-vehicle', -4, -1.8, 0),
             ],
             markers: [
-                line('curb-marker', 'curb', { x: -5.2, z: -1 }, { x: -5.2, z: 9 }),
+                line('curb-marker', 'curb', { x: -5.2, z: -1 }, { x: -5.2, z: 13.8 }),
                 { id: 'rear-bumper-marker', type: 'alignment-point', point: { x: -4, z: 1.5 } },
             ],
             allowedDirections: ['reverse', 'forward'],
@@ -358,17 +358,17 @@ export const LESSONS = {
                 headingTolerance: 0.12,
             },
             boundaries: [
-                line('angle-left-line', 'line', { x: -3.5, z: 5.8 }, { x: -0.2, z: 9.1 }),
-                line('angle-right-line', 'line', { x: -1.6, z: 3.9 }, { x: 1.7, z: 7.2 }),
-                line('angle-front-line', 'line', { x: -3.5, z: 5.8 }, { x: -1.6, z: 3.9 }),
+                line('angle-left-line', 'line', { x: -1.12, z: 9.79 }, { x: -4.79, z: 6.12 }),
+                line('angle-right-line', 'line', { x: 0.79, z: 7.88 }, { x: -2.88, z: 4.21 }),
+                line('angle-front-line', 'line', { x: -2.88, z: 4.21 }, { x: -4.79, z: 6.12 }),
             ],
             obstacles: [
-                vehicle('angle-left-car', 'adjacent-vehicle', -4.2, 6.4, 3 * Math.PI / 4),
-                vehicle('angle-right-car', 'adjacent-vehicle', 0.7, 8.2, 3 * Math.PI / 4),
+                vehicle('angle-left-car', 'adjacent-vehicle', -4.02, 9.02, 3 * Math.PI / 4),
+                vehicle('angle-right-car', 'adjacent-vehicle', 0.02, 4.98, 3 * Math.PI / 4),
             ],
             markers: [
-                line('angle-left-marker', 'bay-line', { x: -3.5, z: 5.8 }, { x: -0.2, z: 9.1 }),
-                line('angle-right-marker', 'bay-line', { x: -1.6, z: 3.9 }, { x: 1.7, z: 7.2 }),
+                line('angle-left-marker', 'bay-line', { x: -1.12, z: 9.79 }, { x: -4.79, z: 6.12 }),
+                line('angle-right-marker', 'bay-line', { x: 0.79, z: 7.88 }, { x: -2.88, z: 4.21 }),
             ],
             allowedDirections: ['forward', 'reverse'],
             reset: {
@@ -577,8 +577,8 @@ export const LESSONS = {
                 line('lane-limit-line', 'line', { x: 2.4, z: -1 }, { x: 2.4, z: 8 }),
             ],
             obstacles: [
-                cone('front-curb-cone', -1.85, 7.8),
-                cone('rear-curb-cone', -1.85, -0.8),
+                cone('front-curb-cone', -1.95, 7.8),
+                cone('rear-curb-cone', -1.95, -0.8),
             ],
             markers: [
                 line('judgment-curb-marker', 'curb', { x: -2.0, z: -1 }, { x: -2.0, z: 8 }),

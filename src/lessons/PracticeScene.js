@@ -195,6 +195,30 @@ function obstacleFootprintContact(pose, obstacle) {
     };
 }
 
+function incidentIdentifier(incident) {
+    return incident?.targetId
+        ?? incident?.boundaryId
+        ?? incident?.obstacleId
+        ?? incident?.markerId
+        ?? incident?.id
+        ?? JSON.stringify(incident);
+}
+
+function mergeIncidents(accumulated, current) {
+    const seen = new Set();
+    const merged = [];
+
+    for (const incident of [...(accumulated ?? []), ...(current ?? [])]) {
+        const key = incidentIdentifier(incident);
+        if (seen.has(key)) continue;
+
+        seen.add(key);
+        merged.push(incident);
+    }
+
+    return merged;
+}
+
 /**
  * Interactive 3D practice scene for the lessons page.
  *
@@ -316,6 +340,10 @@ export class PracticeScene {
         this.maxSpeedKmh = 0;
         this.corrections = 0;
         this.harshInputCount = 0;
+        this.accumulatedIncidents = {
+            contacts: [],
+            boundaryCrossings: [],
+        };
         this.observationChecks = {};
         this.lastDirection = 0;
         this.lastSteerSign = 0;
@@ -419,6 +447,7 @@ export class PracticeScene {
 
         this.world.step(dt);
         this.trackAttemptState(input);
+        this.recordScenarioIncidents();
     }
 
     /**
@@ -585,6 +614,19 @@ export class PracticeScene {
         return { contacts, boundaryCrossings };
     }
 
+    /** Accumulate serious scenario incidents observed during the current attempt. */
+    recordScenarioIncidents(lesson = LESSONS[this.mode], finalPose = this.getFinalPose()) {
+        const incidents = this.getScenarioIncidents(lesson, finalPose);
+        this.accumulatedIncidents = {
+            contacts: mergeIncidents(this.accumulatedIncidents?.contacts, incidents.contacts),
+            boundaryCrossings: mergeIncidents(
+                this.accumulatedIncidents?.boundaryCrossings,
+                incidents.boundaryCrossings
+            ),
+        };
+        return incidents;
+    }
+
     /**
      * Build a plain scorer attempt from the current physics state.
      * @param {object} [lesson]
@@ -593,6 +635,11 @@ export class PracticeScene {
     getAttemptSnapshot(lesson = LESSONS[this.mode]) {
         const finalPose = this.getFinalPose();
         const incidents = this.getScenarioIncidents(lesson, finalPose);
+        const contacts = mergeIncidents(this.accumulatedIncidents?.contacts, incidents.contacts);
+        const boundaryCrossings = mergeIncidents(
+            this.accumulatedIncidents?.boundaryCrossings,
+            incidents.boundaryCrossings
+        );
 
         return {
             finalPose,
@@ -600,8 +647,8 @@ export class PracticeScene {
             maxSpeedKmh: this.maxSpeedKmh,
             harshInputCount: this.harshInputCount,
             corrections: this.corrections,
-            contacts: incidents.contacts,
-            boundaryCrossings: incidents.boundaryCrossings,
+            contacts,
+            boundaryCrossings,
             observationChecks: this.getObservationChecks(lesson),
         };
     }
@@ -627,6 +674,7 @@ export class PracticeScene {
         body.wakeUp();
         this.vehicle?.getVehicle?.()?.updateVehicle?.(0);
         this.updateVisuals();
+        this.recordScenarioIncidents();
     }
 
     /** Sync the visual mesh and camera to the physics state. */

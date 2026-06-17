@@ -684,6 +684,75 @@ test('slight live goal-zone miss is scored as final position instead of boundary
     expect(result.violations.some(violation => violation.path?.startsWith('attempt.boundaryCrossings'))).toBe(false);
 });
 
+test('production goal poses are clean and passable in the live practice scene', async ({ page }) => {
+    await waitForLessonsApp(page);
+
+    for (const [key] of REQUIRED_CASES) {
+        await page.click(`button[data-case="${key}"]`);
+        await page.waitForFunction(
+            lessonKey => window.__lessonsAppTestApi.getPracticeMode() === lessonKey,
+            key,
+            { timeout: 5000 }
+        );
+        await page.evaluate(async (lessonKey) => {
+            const { LESSONS } = await import('/src/lessons/lessonData.js');
+            window.__lessonsAppTestApi.resetPracticeCar();
+            for (const check of document.querySelectorAll('[data-testid="observation-check"]')) {
+                check.checked = true;
+                check.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            window.__lessonsAppTestApi.setPracticePose(LESSONS[lessonKey].scenario.goalZone.center);
+        }, key);
+
+        const snapshot = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeAttemptSnapshot());
+        expect(snapshot.contacts, `${key} goal-pose contacts`).toEqual([]);
+        expect(snapshot.boundaryCrossings, `${key} goal-pose boundary crossings`).toEqual([]);
+
+        const result = await page.evaluate(() => window.__lessonsAppTestApi.evaluatePracticeAttempt());
+        expect(result.passed, `${key} goal-pose passed`).toBe(true);
+        expect(result.classification, `${key} goal-pose classification`).toBe('pass');
+    }
+});
+
+test('live practice attempt keeps accumulated boundary incidents after returning to a clean goal pose', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="perpendicular"]');
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() === 'perpendicular', null, { timeout: 5000 });
+
+    const result = await page.evaluate(async () => {
+        const { LESSONS } = await import('/src/lessons/lessonData.js');
+        window.__lessonsAppTestApi.resetPracticeCar();
+        for (const check of document.querySelectorAll('[data-testid="observation-check"]')) {
+            check.checked = true;
+            check.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        const crossingPose = { x: -4, z: 0.8, yaw: Math.PI };
+        window.__lessonsAppTestApi.setPracticePose(crossingPose);
+        window.__lessonsAppTestApi.setPracticePose(crossingPose);
+        const crossingSnapshot = window.__lessonsAppTestApi.getPracticeAttemptSnapshot();
+
+        window.__lessonsAppTestApi.setPracticePose(LESSONS.perpendicular.scenario.goalZone.center);
+        const recoveredSnapshot = window.__lessonsAppTestApi.getPracticeAttemptSnapshot();
+        const score = window.__lessonsAppTestApi.evaluatePracticeAttempt();
+
+        return { crossingSnapshot, recoveredSnapshot, score };
+    });
+
+    expect(result.crossingSnapshot.boundaryCrossings).toEqual(expect.arrayContaining([
+        expect.objectContaining({ boundaryId: 'front-stop-line' }),
+    ]));
+    expect(result.recoveredSnapshot.contacts).toEqual([]);
+    expect(result.recoveredSnapshot.boundaryCrossings.filter(
+        crossing => crossing.boundaryId === 'front-stop-line'
+    )).toHaveLength(1);
+    expect(result.score.passed).toBe(false);
+    expect(result.score.classification).toBe('serious');
+    expect(result.score.violations).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'front-boundary-crossing', severity: 'serious' }),
+    ]));
+});
+
 test('evaluating a practice attempt renders scorer classification and breakdown', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
