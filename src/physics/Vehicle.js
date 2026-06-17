@@ -1,6 +1,12 @@
 import * as CANNON from 'cannon-es';
+import { FIXED_DT } from './World.js';
 
 // Constants
+const MODE_STARTS = {
+    parallel: { position: { x: 0, y: 1.0, z: 6 }, quaternion: new CANNON.Quaternion(0, 0, 0, 1) },
+    perpendicular: { position: { x: 0, y: 1.0, z: 10 }, quaternion: new CANNON.Quaternion(0, 0, 0, 1) },
+};
+
 export const CHASSIS_WIDTH = 1.8;
 export const CHASSIS_HEIGHT = 1.5;
 export const CHASSIS_LENGTH = 4.4;
@@ -104,6 +110,15 @@ export class Vehicle {
         });
     }
 
+    setMode(mode) {
+        const start = MODE_STARTS[mode];
+        if (!start) {
+            throw new Error(`Unknown vehicle mode: ${mode}`);
+        }
+        this.startPosition = { ...start.position };
+        this.startQuaternion = start.quaternion.clone();
+    }
+
     setThrottle(value) {
         // value expected in [-1, 1]
         this.targetThrottle = Math.max(-1, Math.min(1, value));
@@ -120,13 +135,19 @@ export class Vehicle {
     }
 
     update(dt) {
-        // Update steering with rate limit
+        // Update steering with rate limit scaled by timestep.
         const steerDiff = this.targetSteer - this.currentSteer;
-        if (Math.abs(steerDiff) <= STEER_SPEED) {
+        const step = STEER_SPEED * (dt / FIXED_DT);
+        if (Math.abs(steerDiff) <= step) {
             this.currentSteer = this.targetSteer;
         } else {
-            this.currentSteer += Math.sign(steerDiff) * STEER_SPEED;
+            this.currentSteer += Math.sign(steerDiff) * step;
         }
+        this.currentSteer = Math.max(-1, Math.min(1, this.currentSteer));
+
+        // Expose normalized steering on the raycast vehicle so coaching overlays
+        // and the HUD steering wheel can read it without reaching into the wrapper.
+        this.vehicle.currentSteer = this.currentSteer;
 
         const steerAngle = this.currentSteer * MAX_STEER_ANGLE;
 

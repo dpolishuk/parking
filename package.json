@@ -1,10 +1,11 @@
 {
   "name": "parking",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Cinematic parking simulator with real vehicle physics",
+  "main": "src/main.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "python3 -m http.server 8000",
+    "test": "playwright test"
   },
   "keywords": [],
   "author": "",

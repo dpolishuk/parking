@@ -1,0 +1,9 @@
+{
+  "name": "glb-generator",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "three": "^0.160.0"
+  }
+}

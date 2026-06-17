@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+const HDR_URL = 'assets/textures/royal_esplanade_1k.hdr';
 
 export class Scene {
     constructor(containerId = 'canvas-container') {
@@ -6,8 +12,7 @@ export class Scene {
 
         // Scene
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0x1a1a2e);
-        this.scene.fog = new THREE.Fog(0x1a1a2e, 30, 120);
+        this.applyFallbackEnvironment();
 
         // Camera
         this.camera = new THREE.PerspectiveCamera(
@@ -27,6 +32,17 @@ export class Scene {
         this.renderer.toneMappingExposure = 1.0;
         this.container.appendChild(this.renderer.domElement);
 
+        // Post-processing
+        this.composer = new EffectComposer(this.renderer);
+        this.composer.addPass(new RenderPass(this.scene, this.camera));
+        this.bloomPass = new UnrealBloomPass(
+            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            0.4,
+            0.2,
+            0.85
+        );
+        this.composer.addPass(this.bloomPass);
+
         // Lights
         this.setupLights();
 
@@ -35,13 +51,22 @@ export class Scene {
 
         // Camera follow target
         this.cameraTarget = new THREE.Vector3();
+
+        // Start async HDR load without blocking startup.
+        this.hdrReady = false;
+        this.loadHDREnvironment();
+    }
+
+    applyFallbackEnvironment() {
+        this.scene.background = new THREE.Color(0x1a1a2e);
+        this.scene.fog = new THREE.Fog(0x1a1a2e, 25, 110);
     }
 
     setupLights() {
-        const ambient = new THREE.AmbientLight(0xffffff, 0.4);
+        const ambient = new THREE.AmbientLight(0xffd1b3, 0.35);
         this.scene.add(ambient);
 
-        const dir = new THREE.DirectionalLight(0xffffff, 1.2);
+        const dir = new THREE.DirectionalLight(0xffeedd, 1.6);
         dir.position.set(20, 50, 20);
         dir.castShadow = true;
         dir.shadow.mapSize.width = 2048;
@@ -77,8 +102,33 @@ export class Scene {
         this.scene.add(grid);
     }
 
+    loadHDREnvironment() {
+        const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+        pmremGenerator.compileEquirectangularShader();
+
+        new RGBELoader()
+            .load(HDR_URL, (texture) => {
+                const envMap = pmremGenerator.fromEquirectangular(texture).texture;
+                this.scene.environment = envMap;
+                this.scene.background = envMap;
+                this.scene.fog = new THREE.Fog(0x1a1a2e, 30, 140);
+                texture.dispose();
+                pmremGenerator.dispose();
+                this.hdrReady = true;
+                console.log('HDR environment loaded.');
+            }, undefined, (err) => {
+                console.warn('HDR load failed; using fallback environment.', err);
+                pmremGenerator.dispose();
+                this.hdrReady = true;
+            });
+    }
+
     add(object) {
         this.scene.add(object);
+    }
+
+    getScene() {
+        return this.scene;
     }
 
     setCameraTarget(position, quaternion) {
@@ -97,13 +147,12 @@ export class Scene {
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(width, height);
+        this.composer.setSize(width, height);
+        this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.bloomPass.setSize(width, height);
     }
 
     render() {
-        this.renderer.render(this.scene, this.camera);
-    }
-
-    getDomElement() {
-        return this.renderer.domElement;
+        this.composer.render();
     }
 }
