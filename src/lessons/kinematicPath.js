@@ -1,14 +1,19 @@
 /**
  * Kinematic path interpolation for the cartoon parking diagrams.
  *
- * Instead of linearly interpolating position and yaw, we use a cubic Hermite
- * spline that respects the start and end headings. This produces a smooth,
- * physically plausible turning arc (similar to what a real car with Ackermann
- * steering would follow at low speed) and avoids the "sliding" look of straight
- * line interpolation.
+ * A real car cannot slide sideways — it can only move in the direction its
+ * wheels point (forward) or the opposite direction (reverse). This module
+ * builds a smooth path between two car poses that respects that constraint:
  *
- * The tangent vectors are derived from the start/end yaw and scaled by the
- * chord length so the curve is neither too tight nor too loose.
+ *   * The position curve follows a cubic Hermite spline whose tangents are the
+ *     car's motion direction, not necessarily the car's heading (reverse
+ *     segments use heading + π).
+ *   * The car's orientation is interpolated directly between the start and end
+ *     headings, taking the shortest rotation direction, so the car never
+ *     overspins.
+ *
+ * The result is a physically plausible arc that looks like a car actually
+ * driving, rather than a shape sliding in a straight line.
  */
 
 function hermiteBasis00(t) {
@@ -27,15 +32,39 @@ function hermiteBasis11(t) {
     return t * t * t - t * t;
 }
 
-function normalizeYaw(yaw) {
+export function normalizeYaw(yaw) {
     while (yaw > Math.PI) yaw -= 2 * Math.PI;
     while (yaw < -Math.PI) yaw += 2 * Math.PI;
     return yaw;
 }
 
-function yawDifference(target, current) {
+export function yawDifference(target, current) {
     let diff = target - current;
     return normalizeYaw(diff);
+}
+
+/**
+ * Decide whether a segment should be driven in reverse.
+ *
+ * We compare the chord direction against the car heading (forward) and the
+ * opposite heading (reverse). The option whose tangents are closer to the
+ * chord on both ends is chosen.
+ *
+ * @param {{ x: number, z: number, yaw: number }} startPose
+ * @param {{ x: number, z: number, yaw: number }} targetPose
+ * @returns {boolean}
+ */
+function isReverseSegment(startPose, targetPose) {
+    const dx = targetPose.x - startPose.x;
+    const dz = targetPose.z - startPose.z;
+    const chord = Math.atan2(dz, dx);
+
+    const forwardError = Math.abs(yawDifference(startPose.yaw, chord))
+        + Math.abs(yawDifference(targetPose.yaw, chord));
+    const reverseError = Math.abs(yawDifference(startPose.yaw + Math.PI, chord))
+        + Math.abs(yawDifference(targetPose.yaw + Math.PI, chord));
+
+    return reverseError < forwardError;
 }
 
 /**
@@ -51,19 +80,22 @@ export function computeKinematicPath(startPose, targetPose, steps = 30) {
     const dz = targetPose.z - startPose.z;
     const chord = Math.sqrt(dx * dx + dz * dz);
 
-    const startYaw = normalizeYaw(startPose.yaw);
-    const targetYaw = normalizeYaw(targetPose.yaw);
-    const deltaYaw = yawDifference(targetYaw, startYaw);
+    const reverse = isReverseSegment(startPose, targetPose);
 
-    // Tangent scale: make the curve bend enough to align with headings without
-    // overshooting. A value between 0.3 and 0.6 of the chord works well for
-    // typical parking arcs.
+    // Tangent scale: a value between 0.4 and 0.6 of the chord gives a smooth
+    // arc without overshooting for typical parking turns.
     const tangentScale = chord * 0.5;
 
-    const startTanX = Math.cos(startYaw) * tangentScale;
-    const startTanZ = Math.sin(startYaw) * tangentScale;
-    const targetTanX = Math.cos(targetYaw) * tangentScale;
-    const targetTanZ = Math.sin(targetYaw) * tangentScale;
+    const startMotionYaw = reverse ? startPose.yaw + Math.PI : startPose.yaw;
+    const targetMotionYaw = reverse ? targetPose.yaw + Math.PI : targetPose.yaw;
+
+    const startTanX = Math.cos(startMotionYaw) * tangentScale;
+    const startTanZ = Math.sin(startMotionYaw) * tangentScale;
+    const targetTanX = Math.cos(targetMotionYaw) * tangentScale;
+    const targetTanZ = Math.sin(targetMotionYaw) * tangentScale;
+
+    // Shortest-path rotation for the car's orientation.
+    let deltaYaw = yawDifference(targetPose.yaw, startPose.yaw);
 
     const path = [];
     for (let i = 0; i <= steps; i++) {
@@ -76,18 +108,7 @@ export function computeKinematicPath(startPose, targetPose, steps = 30) {
 
         const x = h00 * startPose.x + h10 * startTanX + h01 * targetPose.x + h11 * targetTanX;
         const z = h00 * startPose.z + h10 * startTanZ + h01 * targetPose.z + h11 * targetTanZ;
-
-        // Derivative of the Hermite spline gives the tangent direction.
-        const dxdt = (6 * t * t - 6 * t) * startPose.x
-            + (3 * t * t - 4 * t + 1) * startTanX
-            + (-6 * t * t + 6 * t) * targetPose.x
-            + (3 * t * t - 2 * t) * targetTanX;
-        const dzdt = (6 * t * t - 6 * t) * startPose.z
-            + (3 * t * t - 4 * t + 1) * startTanZ
-            + (-6 * t * t + 6 * t) * targetPose.z
-            + (3 * t * t - 2 * t) * targetTanZ;
-
-        const yaw = Math.atan2(dzdt, dxdt);
+        const yaw = normalizeYaw(startPose.yaw + deltaYaw * t);
 
         path.push({ x, z, yaw });
     }

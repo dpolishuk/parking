@@ -1,4 +1,5 @@
 import { poseToSvgTransform } from './svgUtils.js';
+import { computeKinematicPath } from './kinematicPath.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -84,12 +85,19 @@ export class DiagramRenderer {
     }
 
     renderPath(svg) {
-        const points = this.lesson.phases
-            .map(phase => `${phase.carPose.x.toFixed(3)},${(-phase.carPose.z).toFixed(3)}`)
-            .join(' ');
+        const phases = this.lesson.phases;
+        if (phases.length < 2) return;
+
+        const pathPoints = [];
+        for (let i = 0; i < phases.length - 1; i++) {
+            const segment = computeKinematicPath(phases[i].carPose, phases[i + 1].carPose, 20);
+            for (const pose of segment) {
+                pathPoints.push(`${pose.x.toFixed(3)},${(-pose.z).toFixed(3)}`);
+            }
+        }
 
         const path = createSvgElement('polyline', {
-            points,
+            points: pathPoints.join(' '),
             fill: 'none',
             stroke: '#facc15',
             'stroke-width': '0.12',
