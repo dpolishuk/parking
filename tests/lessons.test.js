@@ -39,6 +39,41 @@ async function waitForLessonsApp(page) {
     await page.waitForFunction(() => window.__lessonsAppTestApi?.isReady(), null, { timeout: 5000 });
 }
 
+async function getLessonSnapshot(page, key) {
+    return page.evaluate(async (lessonKey) => {
+        const { LESSONS } = await import('/src/lessons/lessonData.js');
+        const lesson = LESSONS[lessonKey];
+        return {
+            summary: lesson.summary,
+            studySteps: lesson.studySteps.map(step => ({
+                title: step.title,
+                detail: step.detail,
+            })),
+            referencePoints: lesson.referencePoints.map(point => ({
+                label: point.label,
+                description: point.description,
+            })),
+            observationPrompts: lesson.observationPrompts.map(prompt => ({
+                timing: prompt.timing,
+                prompt: prompt.prompt,
+            })),
+            scenario: {
+                goalZone: lesson.scenario.goalZone,
+                boundary: lesson.scenario.boundaries[0],
+                boundaryIds: lesson.scenario.boundaries.map(boundary => boundary.id),
+                marker: lesson.scenario.markers[0],
+                markerIds: lesson.scenario.markers.map(marker => marker.id),
+                obstacle: lesson.scenario.obstacles[0],
+                obstacleIds: lesson.scenario.obstacles.map(obstacle => obstacle.id),
+            },
+        };
+    }, key);
+}
+
+function extractNumbers(value) {
+    return (value.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi) ?? []).map(Number);
+}
+
 test('lessons page loads without console errors', async ({ page }) => {
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
@@ -72,6 +107,132 @@ for (const [key, titleSubstring] of REQUIRED_CASES) {
         await waitForLessonsApp(page);
         await page.click(`button[data-case="${key}"]`);
         await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getTitle())).toContain(titleSubstring);
+    });
+}
+
+for (const [key] of REQUIRED_CASES) {
+    test(`selecting ${key} renders study content and scenario guidance`, async ({ page }) => {
+        await waitForLessonsApp(page);
+        const lesson = await getLessonSnapshot(page, key);
+
+        await page.click(`button[data-case="${key}"]`);
+
+        await expect(page.locator('[data-testid="lesson-summary"]')).toContainText(lesson.summary);
+
+        const studySteps = page.locator('[data-testid="study-steps"] li');
+        await expect(studySteps).toHaveCount(lesson.studySteps.length);
+        await expect(studySteps.first()).toContainText(lesson.studySteps[0].title);
+        await expect(studySteps.first()).toContainText(lesson.studySteps[0].detail);
+
+        const referencePoints = page.locator('[data-testid="reference-points"] li');
+        await expect(referencePoints).toHaveCount(lesson.referencePoints.length);
+        await expect(referencePoints.first()).toContainText(lesson.referencePoints[0].label);
+        await expect(referencePoints.first()).toContainText(lesson.referencePoints[0].description);
+
+        const observationPrompts = page.locator('[data-testid="observation-prompts"] li');
+        await expect(observationPrompts).toHaveCount(lesson.observationPrompts.length);
+        await expect(observationPrompts.first()).toContainText(lesson.observationPrompts[0].timing);
+        await expect(observationPrompts.first()).toContainText(lesson.observationPrompts[0].prompt);
+
+        const scenarioTargets = page.locator('[data-testid="scenario-targets"]');
+        await expect(scenarioTargets).toContainText(lesson.scenario.goalZone.id);
+        await expect(scenarioTargets).toContainText(lesson.scenario.boundary.id);
+        await expect(scenarioTargets).toContainText(lesson.scenario.marker.id);
+        await expect(scenarioTargets).toContainText(lesson.scenario.obstacle.id);
+    });
+}
+
+test('switching lessons replaces study content and target guidance', async ({ page }) => {
+    await waitForLessonsApp(page);
+    const parallel = await getLessonSnapshot(page, 'parallel');
+    const curb = await getLessonSnapshot(page, 'curbJudgment');
+
+    await page.click('button[data-case="parallel"]');
+    await expect(page.locator('[data-testid="study-steps"]')).toContainText(parallel.studySteps[0].title);
+    await expect(page.locator('[data-testid="scenario-targets"]')).toContainText(parallel.scenario.goalZone.id);
+
+    await page.click('button[data-case="curbJudgment"]');
+
+    const studyText = await page.locator('[data-testid="study-steps"]').textContent();
+    const targetText = await page.locator('[data-testid="scenario-targets"]').textContent();
+
+    expect(studyText).toContain(curb.studySteps[0].title);
+    expect(studyText).not.toContain(parallel.studySteps[0].title);
+    expect(targetText).toContain(curb.scenario.goalZone.id);
+    expect(targetText).not.toContain(parallel.scenario.goalZone.id);
+});
+
+for (const [key] of REQUIRED_CASES) {
+    test(`diagram scenario overlays are finite and data-driven for ${key}`, async ({ page }) => {
+        await waitForLessonsApp(page);
+        const lesson = await getLessonSnapshot(page, key);
+
+        await page.click(`button[data-case="${key}"]`);
+
+        const goal = page.locator('[data-testid="scenario-goal-zone"]');
+        await expect(goal).toHaveCount(1);
+        const goalAttrs = await goal.evaluate(el => ({
+            id: el.getAttribute('data-scenario-id'),
+            x: Number(el.getAttribute('x')),
+            y: Number(el.getAttribute('y')),
+            width: Number(el.getAttribute('width')),
+            height: Number(el.getAttribute('height')),
+            transform: el.getAttribute('transform') ?? '',
+        }));
+        expect(goalAttrs.id).toBe(lesson.scenario.goalZone.id);
+        expect(goalAttrs.x).toBeCloseTo(-lesson.scenario.goalZone.size.width / 2, 3);
+        expect(goalAttrs.y).toBeCloseTo(-lesson.scenario.goalZone.size.length / 2, 3);
+        expect(goalAttrs.width).toBeCloseTo(lesson.scenario.goalZone.size.width, 3);
+        expect(goalAttrs.height).toBeCloseTo(lesson.scenario.goalZone.size.length, 3);
+        expect(extractNumbers(goalAttrs.transform)[0]).toBeCloseTo(lesson.scenario.goalZone.center.x, 3);
+        expect(extractNumbers(goalAttrs.transform)[1]).toBeCloseTo(-lesson.scenario.goalZone.center.z, 3);
+
+        const boundary = page.locator(`[data-testid="scenario-boundary"][data-scenario-id="${lesson.scenario.boundary.id}"]`);
+        await expect(boundary).toHaveCount(1);
+        const boundaryAttrs = await boundary.evaluate(el => ({
+            x1: Number(el.getAttribute('x1')),
+            y1: Number(el.getAttribute('y1')),
+            x2: Number(el.getAttribute('x2')),
+            y2: Number(el.getAttribute('y2')),
+        }));
+        expect(boundaryAttrs.x1).toBeCloseTo(lesson.scenario.boundary.from.x, 3);
+        expect(boundaryAttrs.y1).toBeCloseTo(-lesson.scenario.boundary.from.z, 3);
+        expect(boundaryAttrs.x2).toBeCloseTo(lesson.scenario.boundary.to.x, 3);
+        expect(boundaryAttrs.y2).toBeCloseTo(-lesson.scenario.boundary.to.z, 3);
+
+        await expect(page.locator('[data-testid="scenario-boundary"]')).toHaveCount(lesson.scenario.boundaryIds.length);
+        await expect(page.locator('[data-testid="scenario-marker"]')).toHaveCount(lesson.scenario.markerIds.length);
+        await expect(page.locator('[data-testid="scenario-obstacle"]')).toHaveCount(lesson.scenario.obstacleIds.length);
+
+        for (const id of [
+            ...lesson.scenario.boundaryIds,
+            ...lesson.scenario.markerIds,
+            ...lesson.scenario.obstacleIds,
+        ]) {
+            await expect(page.locator(`[data-scenario-id="${id}"]`)).toHaveCount(1);
+        }
+
+        const obstacle = page.locator(`[data-testid="scenario-obstacle"][data-scenario-id="${lesson.scenario.obstacle.id}"]`);
+        const obstacleTransform = await obstacle.evaluate(el => el.getAttribute('transform') ?? '');
+        expect(extractNumbers(obstacleTransform)[0]).toBeCloseTo(lesson.scenario.obstacle.pose.x, 3);
+        expect(extractNumbers(obstacleTransform)[1]).toBeCloseTo(-lesson.scenario.obstacle.pose.z, 3);
+
+        const overlays = await page.locator('svg [data-scenario-overlay="true"]').evaluateAll(els =>
+            els.map(el => ({
+                tagName: el.tagName.toLowerCase(),
+                id: el.getAttribute('data-scenario-id'),
+                values: Array.from(el.attributes)
+                    .flatMap(attr => (attr.value.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi) ?? []).map(Number)),
+            }))
+        );
+        expect(overlays.length).toBeGreaterThan(0);
+        for (const overlay of overlays) {
+            expect(overlay.id).toBeTruthy();
+            expect(overlay.values.length).toBeGreaterThan(0);
+            for (const value of overlay.values) {
+                expect(Number.isFinite(value)).toBe(true);
+            }
+        }
     });
 }
 

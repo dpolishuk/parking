@@ -16,6 +16,28 @@ function createSvgElement(tag, attrs = {}) {
     return el;
 }
 
+function isFiniteNumber(value) {
+    return Number.isFinite(value);
+}
+
+function svgNumber(value) {
+    return value.toFixed(3);
+}
+
+function hasFinitePoint(point) {
+    return isFiniteNumber(point?.x) && isFiniteNumber(point?.z);
+}
+
+function normalizePose(pose) {
+    if (!hasFinitePoint(pose)) return null;
+
+    return {
+        x: pose.x,
+        z: pose.z,
+        yaw: isFiniteNumber(pose.yaw) ? pose.yaw : 0,
+    };
+}
+
 /**
  * Concatenate the kinematic path segments of a lesson into one continuous
  * pose sequence. The shared phase pose between consecutive segments is only
@@ -99,14 +121,14 @@ export class DiagramRenderer {
         // Road markings
         this.renderRoadMarkings(svg);
 
+        // Scenario geometry from the lesson data.
+        this.renderScenarioOverlays(svg);
+
         // Ideal path (centerline)
         this.renderPath(svg);
 
         // Wheel tracks derived from Ackermann geometry
         this.renderWheelTracks(svg);
-
-        // Target zone and reference cars
-        this.renderReferenceCars(svg);
 
         // Cartoon car
         this.carGroup = this.createCartoonCar();
@@ -190,6 +212,172 @@ export class DiagramRenderer {
 
         svg.appendChild(frontGroup);
         svg.appendChild(rearGroup);
+    }
+
+    renderScenarioOverlays(svg) {
+        const scenario = this.lesson.scenario;
+        if (!scenario) {
+            this.renderReferenceCars(svg);
+            return;
+        }
+
+        const layer = createSvgElement('g', { 'data-testid': 'scenario-overlay-layer' });
+
+        this.renderScenarioGoalZone(layer, scenario.goalZone);
+        for (const boundary of scenario.boundaries ?? []) {
+            this.renderScenarioLine(layer, boundary, 'scenario-boundary', '#ef4444', '0.12', '0.9');
+        }
+        for (const marker of scenario.markers ?? []) {
+            this.renderScenarioMarker(layer, marker);
+        }
+        for (const obstacle of scenario.obstacles ?? []) {
+            this.renderScenarioObstacle(layer, obstacle);
+        }
+
+        svg.appendChild(layer);
+    }
+
+    renderScenarioGoalZone(layer, goalZone) {
+        if (!goalZone?.id || goalZone.type !== 'oriented-box') return;
+
+        const pose = normalizePose(goalZone.center);
+        const width = goalZone.size?.width;
+        const length = goalZone.size?.length;
+        if (!pose || !isFiniteNumber(width) || !isFiniteNumber(length)) return;
+
+        const zone = createSvgElement('rect', {
+            x: svgNumber(-width / 2),
+            y: svgNumber(-length / 2),
+            width: svgNumber(width),
+            height: svgNumber(length),
+            fill: '#22c55e',
+            opacity: '0.16',
+            rx: '0.25',
+            stroke: '#86efac',
+            'stroke-width': '0.08',
+            'data-testid': 'scenario-goal-zone',
+            'data-scenario-id': goalZone.id,
+            'data-scenario-overlay': 'true',
+        });
+        zone.setAttribute('transform', poseToSvgTransform(pose));
+        layer.appendChild(zone);
+    }
+
+    renderScenarioLine(layer, line, testId, stroke, strokeWidth, opacity) {
+        if (!line?.id || !hasFinitePoint(line.from) || !hasFinitePoint(line.to)) return;
+
+        layer.appendChild(createSvgElement('line', {
+            x1: svgNumber(line.from.x),
+            y1: svgNumber(-line.from.z),
+            x2: svgNumber(line.to.x),
+            y2: svgNumber(-line.to.z),
+            stroke,
+            'stroke-width': strokeWidth,
+            opacity,
+            'stroke-linecap': 'round',
+            'data-testid': testId,
+            'data-scenario-id': line.id,
+            'data-scenario-overlay': 'true',
+        }));
+    }
+
+    renderScenarioMarker(layer, marker) {
+        if (!marker?.id) return;
+
+        if (hasFinitePoint(marker.from) && hasFinitePoint(marker.to)) {
+            this.renderScenarioLine(layer, marker, 'scenario-marker', '#60a5fa', '0.08', '0.85');
+            return;
+        }
+
+        if (!hasFinitePoint(marker.point)) return;
+
+        layer.appendChild(createSvgElement('circle', {
+            cx: svgNumber(marker.point.x),
+            cy: svgNumber(-marker.point.z),
+            r: '0.18',
+            fill: '#60a5fa',
+            stroke: '#dbeafe',
+            'stroke-width': '0.05',
+            opacity: '0.9',
+            'data-testid': 'scenario-marker',
+            'data-scenario-id': marker.id,
+            'data-scenario-overlay': 'true',
+        }));
+    }
+
+    renderScenarioObstacle(layer, obstacle) {
+        if (!obstacle?.id) return;
+
+        const pose = normalizePose(obstacle.pose);
+        if (!pose) return;
+
+        const group = createSvgElement('g', {
+            transform: poseToSvgTransform(pose),
+            opacity: '0.72',
+            'data-testid': 'scenario-obstacle',
+            'data-scenario-id': obstacle.id,
+            'data-scenario-overlay': 'true',
+        });
+
+        let rendered = false;
+        if (obstacle.type === 'vehicle') {
+            rendered = this.appendScenarioVehicle(group, obstacle);
+        } else if (obstacle.type === 'cone') {
+            rendered = this.appendScenarioCone(group, obstacle);
+        }
+
+        if (rendered) {
+            layer.appendChild(group);
+        }
+    }
+
+    appendScenarioVehicle(group, obstacle) {
+        const width = obstacle.size?.width;
+        const length = obstacle.size?.length;
+        if (!isFiniteNumber(width) || !isFiniteNumber(length)) return false;
+
+        const color = obstacle.role === 'reference-vehicle' ? '#ef4444' : '#64748b';
+        group.appendChild(createSvgElement('rect', {
+            x: svgNumber(-width / 2),
+            y: svgNumber(-length / 2),
+            width: svgNumber(width),
+            height: svgNumber(length),
+            rx: '0.28',
+            fill: color,
+            stroke: '#e5e7eb',
+            'stroke-width': '0.06',
+        }));
+        group.appendChild(createSvgElement('rect', {
+            x: svgNumber(-width * 0.35),
+            y: svgNumber(-length * 0.25),
+            width: svgNumber(width * 0.7),
+            height: svgNumber(length * 0.35),
+            rx: '0.12',
+            fill: '#1e293b',
+            opacity: '0.85',
+        }));
+
+        return true;
+    }
+
+    appendScenarioCone(group, obstacle) {
+        const radius = obstacle.size?.width && isFiniteNumber(obstacle.size.width)
+            ? obstacle.size.width / 2
+            : 0.18;
+        const points = [
+            `0,${svgNumber(-radius)}`,
+            `${svgNumber(radius)},${svgNumber(radius)}`,
+            `${svgNumber(-radius)},${svgNumber(radius)}`,
+        ];
+
+        group.appendChild(createSvgElement('polygon', {
+            points: points.join(' '),
+            fill: '#f97316',
+            stroke: '#fed7aa',
+            'stroke-width': '0.04',
+        }));
+
+        return true;
     }
 
     renderReferenceCars(svg) {

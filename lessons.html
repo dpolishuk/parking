@@ -37,6 +37,7 @@
 <div class="flex-1 flex overflow-hidden px-4 pb-4 gap-4">
     <div class="flex-[2] hud-panel p-4 flex flex-col min-w-0">
         <h2 id="lesson-title" class="text-lg font-semibold mb-2 text-green-400">Select a lesson</h2>
+        <p id="lesson-summary" data-testid="lesson-summary" class="mb-3 text-sm leading-snug text-gray-200"></p>
         <div id="diagram-container" class="flex-1 rounded-lg bg-black/20 border border-white/10 min-h-0 relative"></div>
         <div class="mt-3 flex flex-wrap items-center gap-3">
             <button type="button" data-testid="play-button" class="px-3 py-1.5 rounded-md bg-green-600 hover:bg-green-500 text-white text-sm font-medium transition-colors">Play</button>
@@ -49,34 +50,54 @@
         <p id="lesson-caption" class="mt-2 text-sm text-gray-200 min-h-[1.25rem]"></p>
     </div>
     <div class="flex-1 hud-panel p-4 flex flex-col min-w-0">
-        <h3 class="text-md font-semibold mb-2 text-blue-300">Phases</h3>
-        <ul id="phase-list" class="space-y-2 text-sm text-gray-300 overflow-y-auto"></ul>
-        <div class="mt-4">
-            <h3 class="text-md font-semibold mb-2 text-blue-300">Practice</h3>
-            <div class="flex flex-wrap gap-2 mb-2">
-                <button type="button" data-testid="camera-top" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Top-down</button>
-                <button type="button" data-testid="camera-side" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Side</button>
-                <button type="button" data-testid="camera-driver" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Driver POV</button>
-                <button type="button" data-testid="practice-reset" class="px-2 py-1 rounded-md bg-red-600 hover:bg-red-500 text-white text-xs font-medium transition-colors">Reset car</button>
-                <button type="button" data-testid="practice-evaluate" class="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors">Evaluate</button>
-            </div>
-            <div class="border-t border-white/10 pt-3 text-xs text-gray-200 space-y-2">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                        <span class="text-gray-400">Result</span>
-                        <div data-testid="practice-score-classification" class="text-sm font-semibold text-gray-100">Not evaluated</div>
-                    </div>
-                    <div class="text-right">
-                        <span class="text-gray-400">Score</span>
-                        <div data-testid="practice-score-total" class="text-sm font-semibold text-gray-100">-- / 100</div>
-                    </div>
+        <div class="min-h-0 flex-1 overflow-y-auto pr-1 space-y-3">
+            <section>
+                <h3 class="text-sm font-semibold mb-1 text-blue-300">Study Steps</h3>
+                <ol id="study-steps" data-testid="study-steps" class="list-decimal list-inside space-y-1 text-xs text-gray-300"></ol>
+            </section>
+            <section class="border-t border-white/10 pt-3">
+                <h3 class="text-sm font-semibold mb-1 text-blue-300">Reference Points</h3>
+                <ul id="reference-points" data-testid="reference-points" class="space-y-1 text-xs text-gray-300"></ul>
+            </section>
+            <section class="border-t border-white/10 pt-3">
+                <h3 class="text-sm font-semibold mb-1 text-blue-300">Observation Prompts</h3>
+                <ul id="observation-prompts" data-testid="observation-prompts" class="space-y-1 text-xs text-gray-300"></ul>
+            </section>
+            <section class="border-t border-white/10 pt-3">
+                <h3 class="text-sm font-semibold mb-1 text-blue-300">Scenario Targets</h3>
+                <ul id="scenario-targets" data-testid="scenario-targets" class="space-y-1 text-xs text-gray-300"></ul>
+            </section>
+            <section class="border-t border-white/10 pt-3">
+                <h3 class="text-sm font-semibold mb-1 text-blue-300">Phases</h3>
+                <ul id="phase-list" class="space-y-2 text-sm text-gray-300"></ul>
+            </section>
+            <section class="border-t border-white/10 pt-3">
+                <h3 class="text-md font-semibold mb-2 text-blue-300">Practice</h3>
+                <div class="flex flex-wrap gap-2 mb-2">
+                    <button type="button" data-testid="camera-top" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Top-down</button>
+                    <button type="button" data-testid="camera-side" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Side</button>
+                    <button type="button" data-testid="camera-driver" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">Driver POV</button>
+                    <button type="button" data-testid="practice-reset" class="px-2 py-1 rounded-md bg-red-600 hover:bg-red-500 text-white text-xs font-medium transition-colors">Reset car</button>
+                    <button type="button" data-testid="practice-evaluate" class="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors">Evaluate</button>
                 </div>
-                <ul data-testid="practice-score-breakdown" class="grid grid-cols-1 gap-1 text-gray-300"></ul>
-                <ul data-testid="practice-score-violations" class="space-y-1 text-gray-300"></ul>
-                <ul data-testid="practice-score-feedback" class="space-y-1 text-gray-300"></ul>
-            </div>
+                <div class="border-t border-white/10 pt-3 text-xs text-gray-200 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <span class="text-gray-400">Result</span>
+                            <div data-testid="practice-score-classification" class="text-sm font-semibold text-gray-100">Not evaluated</div>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-gray-400">Score</span>
+                            <div data-testid="practice-score-total" class="text-sm font-semibold text-gray-100">-- / 100</div>
+                        </div>
+                    </div>
+                    <ul data-testid="practice-score-breakdown" class="grid grid-cols-1 gap-1 text-gray-300"></ul>
+                    <ul data-testid="practice-score-violations" class="space-y-1 text-gray-300"></ul>
+                    <ul data-testid="practice-score-feedback" class="space-y-1 text-gray-300"></ul>
+                </div>
+            </section>
         </div>
-        <div id="practice-container" class="flex-1 mt-2 rounded-lg border border-white/10 min-h-[16rem] bg-black/10"></div>
+        <div id="practice-container" class="shrink-0 h-[16rem] mt-3 rounded-lg border border-white/10 bg-black/10"></div>
     </div>
 </div>
 

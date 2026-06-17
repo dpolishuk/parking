@@ -25,8 +25,13 @@ export class LessonsApp {
         this.diagramContainer = document.getElementById('diagram-container');
         this.practiceContainer = document.getElementById('practice-container');
         this.titleEl = document.getElementById('lesson-title');
+        this.summaryEl = document.getElementById('lesson-summary');
         this.captionEl = document.getElementById('lesson-caption');
         this.phaseListEl = document.getElementById('phase-list');
+        this.studyStepsEl = document.getElementById('study-steps');
+        this.referencePointsEl = document.getElementById('reference-points');
+        this.observationPromptsEl = document.getElementById('observation-prompts');
+        this.scenarioTargetsEl = document.getElementById('scenario-targets');
         this.selectorEl = document.getElementById('case-selector');
         this.activeCase = null;
         this.renderer = null;
@@ -208,6 +213,7 @@ export class LessonsApp {
         const normalizedPhases = lesson.phases.map(phase => this.normalizePhase(phase));
 
         this.renderDiagram(key, { ...lesson, phases: normalizedPhases });
+        this.renderLessonStudyContent(lesson);
         this.practiceScene?.setMode(key);
         this.practiceScene?.startAttempt();
         this.clearPracticeScoreResult();
@@ -302,6 +308,156 @@ export class LessonsApp {
             li.textContent = item;
             listEl.appendChild(li);
         }
+    }
+
+    /**
+     * @param {HTMLElement | null} listEl
+     * @param {Array<any>} items
+     * @param {(item: any, index: number) => HTMLElement} renderItem
+     */
+    renderStructuredList(listEl, items, renderItem) {
+        if (!listEl) return;
+
+        listEl.innerHTML = '';
+        for (const [index, item] of items.entries()) {
+            listEl.appendChild(renderItem(item, index));
+        }
+    }
+
+    /**
+     * @param {string} title
+     * @param {string} detail
+     * @returns {HTMLLIElement}
+     */
+    createCompactListItem(title, detail) {
+        const li = document.createElement('li');
+        li.className = 'leading-snug';
+
+        const heading = document.createElement('span');
+        heading.className = 'font-semibold text-gray-100';
+        heading.textContent = title;
+        li.appendChild(heading);
+
+        if (detail) {
+            li.appendChild(document.createTextNode(` ${detail}`));
+        }
+
+        return li;
+    }
+
+    /**
+     * Render learner-facing study content for the selected lesson.
+     * @param {object | null} lesson
+     */
+    renderLessonStudyContent(lesson) {
+        if (this.summaryEl) {
+            this.summaryEl.textContent = lesson?.summary ?? '';
+        }
+
+        this.renderStructuredList(
+            this.studyStepsEl,
+            lesson?.studySteps ?? [],
+            step => this.createCompactListItem(step.title ?? '', step.detail ?? '')
+        );
+
+        this.renderStructuredList(
+            this.referencePointsEl,
+            lesson?.referencePoints ?? [],
+            point => this.createCompactListItem(point.label ?? '', point.description ?? '')
+        );
+
+        this.renderStructuredList(
+            this.observationPromptsEl,
+            lesson?.observationPrompts ?? [],
+            prompt => this.createCompactListItem(
+                prompt.timing ? `${prompt.timing}:` : '',
+                prompt.prompt ?? ''
+            )
+        );
+
+        this.renderScenarioTargets(lesson?.scenario ?? null);
+    }
+
+    /**
+     * @param {object | null} scenario
+     */
+    renderScenarioTargets(scenario) {
+        const items = this.formatScenarioTargets(scenario);
+        this.renderStructuredList(
+            this.scenarioTargetsEl,
+            items,
+            item => this.createCompactListItem(item.label, item.detail)
+        );
+    }
+
+    /**
+     * @param {object | null} scenario
+     * @returns {Array<{ label: string, detail: string }>}
+     */
+    formatScenarioTargets(scenario) {
+        if (!scenario) return [];
+
+        const goal = scenario.goalZone;
+        const items = [];
+
+        if (goal?.id && goal?.size && goal?.center) {
+            items.push({
+                label: 'Goal zone',
+                detail: `${goal.id}: ${this.formatMeters(goal.size.width)} x ${this.formatMeters(goal.size.length)} at ${this.formatPoint(goal.center)}`,
+            });
+        }
+
+        const boundaries = scenario.boundaries?.map(boundary => boundary.id).filter(Boolean) ?? [];
+        if (boundaries.length > 0) {
+            items.push({
+                label: 'Boundaries',
+                detail: boundaries.join(', '),
+            });
+        }
+
+        const markers = scenario.markers?.map(marker => marker.id).filter(Boolean) ?? [];
+        if (markers.length > 0) {
+            items.push({
+                label: 'Markers',
+                detail: markers.join(', '),
+            });
+        }
+
+        const obstacles = scenario.obstacles?.map(obstacle => obstacle.id).filter(Boolean) ?? [];
+        if (obstacles.length > 0) {
+            items.push({
+                label: 'Obstacles',
+                detail: obstacles.join(', '),
+            });
+        }
+
+        const directions = scenario.allowedDirections ?? [];
+        if (directions.length > 0) {
+            items.push({
+                label: 'Allowed movement',
+                detail: directions.join(', '),
+            });
+        }
+
+        return items;
+    }
+
+    /**
+     * @param {number | undefined} value
+     * @returns {string}
+     */
+    formatMeters(value) {
+        return Number.isFinite(value) ? `${value.toFixed(1)} m` : '-- m';
+    }
+
+    /**
+     * @param {{ x?: number, z?: number } | null | undefined} point
+     * @returns {string}
+     */
+    formatPoint(point) {
+        const x = Number.isFinite(point?.x) ? point.x.toFixed(1) : '--';
+        const z = Number.isFinite(point?.z) ? point.z.toFixed(1) : '--';
+        return `(${x}, ${z})`;
     }
 
     /**
