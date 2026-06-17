@@ -145,6 +145,10 @@ export class Vehicle {
         }
         this.currentSteer = Math.max(-1, Math.min(1, this.currentSteer));
 
+        // Expose normalized steering on the raycast vehicle so coaching overlays
+        // and the HUD steering wheel can read it without reaching into the wrapper.
+        this.vehicle.currentSteer = this.currentSteer;
+
         const steerAngle = this.currentSteer * MAX_STEER_ANGLE;
 
         // Engine force to rear wheels (rear-wheel drive)

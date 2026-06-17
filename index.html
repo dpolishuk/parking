@@ -64,8 +64,13 @@
         <div><span class="key-cap">D</span> / <span class="key-cap">→</span> — steer right</div>
         <div><span class="key-cap">R</span> — reset</div>
     </div>
-    <div class="mt-3 text-xs text-gray-500">
-        Speed: <span id="speed-display" class="text-green-400 font-mono">0</span> km/h
+    <div class="mt-3 flex items-center gap-3">
+        <div id="steering-wheel" class="w-12 h-12 rounded-full border-4 border-gray-500 flex items-center justify-center transition-transform duration-100" style="transform: rotate(0deg);">
+            <div class="w-8 h-1 bg-gray-400 rounded"></div>
+        </div>
+        <div class="text-xs text-gray-500">
+            Speed: <span id="speed-display" class="text-green-400 font-mono">0</span> km/h
+        </div>
     </div>
     <div class="mt-3 text-sm text-gray-300">
         <div id="hint-panel" class="text-gray-300"></div>

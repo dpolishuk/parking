@@ -12,6 +12,8 @@ const CURB_COLOR = 0x9ca3af;
 const POLE_COLOR = 0xfacc15;
 const PARKED_CAR_COLOR = 0x64748b;
 const TARGET_ZONE_COLOR = 0x22c55e;
+const BUILDING_COLOR = 0x334155;
+const WINDOW_COLOR = 0x60a5fa;
 
 export class ParkingScene {
     constructor(threeScene, world) {
@@ -63,7 +65,9 @@ export class ParkingScene {
     }
 
     _addMesh(mesh, options = {}) {
-        mesh.userData.isParkingElement = true;
+        if (options.isParkingElement !== false) {
+            mesh.userData.isParkingElement = true;
+        }
         if (options.isObstacle) {
             mesh.userData.isObstacle = true;
         }
@@ -78,6 +82,10 @@ export class ParkingScene {
     _addBody(body) {
         this.bodies.push(body);
         return body;
+    }
+
+    getObstacleMeshes() {
+        return this.meshes.filter((mesh) => mesh.userData.isObstacle);
     }
 
     _createGroundPlane(width, depth, position, color = ROAD_COLOR) {
@@ -179,6 +187,59 @@ export class ParkingScene {
         return { mesh, body };
     }
 
+    _createBuilding(size, position) {
+        const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
+        const material = new THREE.MeshStandardMaterial({
+            color: BUILDING_COLOR,
+            roughness: 0.8,
+            metalness: 0.1,
+        });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(position.x, position.y + size.y / 2, position.z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this._addMesh(mesh);
+
+        // Add a few glowing windows to the facade facing the lot.
+        const windowWidth = size.x / 5;
+        const windowHeight = size.y / 6;
+        const windowDepth = 0.1;
+        const windowGeo = new THREE.BoxGeometry(windowWidth, windowHeight, windowDepth);
+        const windowMat = new THREE.MeshBasicMaterial({ color: WINDOW_COLOR });
+
+        const cols = 3;
+        const rows = 2;
+        const startX = -size.x / 4;
+        const startY = size.y / 4;
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const windowMesh = new THREE.Mesh(windowGeo, windowMat.clone());
+                windowMesh.position.set(
+                    position.x + startX + c * windowWidth * 1.5,
+                    position.y + startY + r * windowHeight * 1.8,
+                    position.z + size.z / 2 + windowDepth / 2
+                );
+                this._addMesh(windowMesh, { isParkingElement: false });
+            }
+        }
+
+        return mesh;
+    }
+
+    _buildBackdrop(parallel) {
+        if (parallel) {
+            // Buildings behind the curb on the -Z side.
+            this._createBuilding({ x: 14, y: 10, z: 8 }, { x: -10, y: 0, z: -12 });
+            this._createBuilding({ x: 12, y: 8, z: 8 }, { x: 6, y: 0, z: -13 });
+            this._createBuilding({ x: 10, y: 12, z: 6 }, { x: 16, y: 0, z: -11 });
+        } else {
+            // Buildings behind the back wall on the +Z side.
+            this._createBuilding({ x: 12, y: 9, z: 8 }, { x: -8, y: 0, z: 12 });
+            this._createBuilding({ x: 14, y: 11, z: 8 }, { x: 4, y: 0, z: 13 });
+            this._createBuilding({ x: 10, y: 7, z: 6 }, { x: 14, y: 0, z: 12 });
+        }
+    }
+
     buildParallel() {
         // Road plane
         this._createGroundPlane(40, 12, { x: 0, y: 0.005, z: 0 });
@@ -222,6 +283,9 @@ export class ParkingScene {
 
         // Target zone (middle spot)
         this._createTargetZone(5.3, 2.3, { x: 0, y: 0.03, z: -4.5 });
+
+        // Building backdrop
+        this._buildBackdrop(true);
     }
 
     buildPerpendicular() {
@@ -268,5 +332,8 @@ export class ParkingScene {
 
         // Target zone (middle spot)
         this._createTargetZone(2.3, 4.8, { x: 0, y: 0.03, z: 3.5 });
+
+        // Building backdrop
+        this._buildBackdrop(false);
     }
 }

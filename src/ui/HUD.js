@@ -8,15 +8,18 @@ export class HUD {
         this.timerPanel = document.getElementById('timer-panel');
         this.replayPanel = document.getElementById('replay-panel');
         this.replayActive = false;
+        this.steeringWheel = document.getElementById('steering-wheel');
 
         this._lastBadgeText = null;
         this._lastBadgeClass = null;
         this._lastSpeedText = null;
+        this._lastSteerAngle = null;
     }
 
     update(judge) {
         this.updateBadge(judge.getStatus());
         this.updateSpeed();
+        this.updateSteeringWheel();
     }
 
     setReplayActive(active) {
@@ -93,6 +96,17 @@ export class HUD {
         if (this._lastSpeedText !== speedText) {
             this.speedDisplay.textContent = speedText;
             this._lastSpeedText = speedText;
+        }
+    }
+
+    updateSteeringWheel() {
+        if (!this.steeringWheel) return;
+        // currentSteer is normalized [-1, 1]; map to ±135 degrees for visual feedback.
+        const steer = this.vehicle.getVehicle().currentSteer || 0;
+        const angle = Math.round(-steer * 135);
+        if (this._lastSteerAngle !== angle) {
+            this.steeringWheel.style.transform = `rotate(${angle}deg)`;
+            this._lastSteerAngle = angle;
         }
     }
 

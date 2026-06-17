@@ -11,6 +11,7 @@ import { HUD } from './ui/HUD.js';
 import { ReplayRecorder } from './game/ReplayRecorder.js';
 import { ReplayPlayer } from './game/ReplayPlayer.js';
 import { Effects } from './scene/Effects.js';
+import { CoachingOverlays } from './scene/CoachingOverlays.js';
 
 // Expose THREE for Playwright tests.
 window.THREE = THREE;
@@ -36,7 +37,9 @@ class App {
         this.replayRecorder = new ReplayRecorder();
         this.replayPlayer = new ReplayPlayer(this.scene, this.ghostCarModel);
         this.effects = new Effects(this.scene.getScene());
+        this.coachingOverlays = new CoachingOverlays(this.scene.getScene());
         this.wasParked = false;
+        this.replayHudDirty = false;
 
         this.setupResize();
         this.setupModeSwitch();
@@ -61,6 +64,7 @@ class App {
         this.parkingScene.build('parallel');
         this.vehicle.setMode('parallel');
         this.vehicle.reset();
+        this.syncCoachingOverlays();
 
         this.parkingJudge.refreshTargetZone();
         this.gameState.startAttempt('parallel');
@@ -87,6 +91,7 @@ class App {
 
             // Update judge target zone reference
             this.parkingJudge.refreshTargetZone();
+            this.syncCoachingOverlays();
             this.gameState.startAttempt(mode);
             this.replayRecorder.clear();
             this.replayRecorder.start();
@@ -127,14 +132,23 @@ class App {
         };
     }
 
+    syncCoachingOverlays() {
+        this.coachingOverlays.setTargetZone(this.parkingScene.targetZone);
+        this.coachingOverlays.setObstacles(this.parkingScene.getObstacleMeshes());
+    }
+
     startReplay(recording) {
         this.replayPlayer.play(recording);
         this.carModel.setVisible(false);
         this.ghostCarModel.setVisible(true);
+        this.coachingOverlays.setVisible(false);
         this.hud.setReplayActive(true);
     }
 
-    stopReplay() {
+    // Physics/visual-only stop. Must NOT touch the DOM — UI sync belongs in
+    // the render layer to avoid DOM manipulation inside the fixed-timestep loop.
+    stopReplayCore() {
+        if (!this.replayPlayer.isPlaying()) return false;
         this.replayPlayer.stop();
 
         // Snap the live vehicle to the final replay pose so it does not stay
@@ -157,6 +171,12 @@ class App {
 
         this.carModel.setVisible(true);
         this.ghostCarModel.setVisible(false);
+        return true;
+    }
+
+    stopReplay() {
+        this.stopReplayCore();
+        this.coachingOverlays.setVisible(true);
         this.hud.setReplayActive(false);
     }
 
@@ -180,11 +200,22 @@ class App {
         // Update replay playback in the render layer (visual-only, no physics).
         this.replayPlayer.update(dt);
 
+        // Sync replay HUD state in the render/UI layer, not inside the physics step.
+        if (this.replayHudDirty) {
+            this.hud.setReplayActive(this.replayPlayer.isPlaying());
+            this.replayHudDirty = false;
+        }
+
         // Update game state and UI in the render/UI layer
         this.parkingJudge.update(dt);
         const input = this.input.getInput();
         this.gameState.update(this.parkingJudge, input, dt);
         this.hud.update(this.parkingJudge);
+
+        // Update coaching overlays (trajectory, ideal guide, proximity sensors).
+        if (!this.replayPlayer.isPlaying()) {
+            this.coachingOverlays.update(this.vehicle, this.parkingJudge, dt);
+        }
 
         const parked = this.parkingJudge.isParked();
         if (parked && !this.wasParked) {
@@ -213,7 +244,10 @@ class App {
             this.gameState.startAttempt(this.gameState.mode);
             this.replayRecorder.clear();
             this.replayRecorder.start();
-            this.stopReplay();
+            if (this.stopReplayCore()) {
+                this.replayHudDirty = true;
+            }
+            this.coachingOverlays.setVisible(true);
             this.wasParked = false;
         }
 
