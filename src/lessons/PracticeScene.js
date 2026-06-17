@@ -109,6 +109,7 @@ export class PracticeScene {
 
     /** Reset the vehicle to the current lesson start pose. */
     reset() {
+        this.input?.clear();
         this.trailManager?.clear();
         this.vehicle?.reset();
         this.applyCameraPreset(this.cameraName);

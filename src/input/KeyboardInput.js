@@ -55,6 +55,14 @@ export class KeyboardInput {
         this._resetRequested = false;
     }
 
+    /** Clear all held keys and any pending one-shot reset. */
+    clear() {
+        for (const key of Object.keys(this.keys)) {
+            this.keys[key] = false;
+        }
+        this._resetRequested = false;
+    }
+
     setKey(rawKey, pressed) {
         const key = rawKey.toLowerCase();
 

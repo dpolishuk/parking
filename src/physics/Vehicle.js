@@ -1,4 +1,5 @@
 import * as CANNON from 'cannon-es';
+import { WHEELBASE, TRACK_WIDTH } from '../vehicleConfig.js';
 
 // Constants
 export const CHASSIS_WIDTH = 1.8;
@@ -76,31 +77,28 @@ export class Vehicle {
             useCustomSlidingRotationalSpeed: true,
         };
 
-        const wheelBase = 2.8;
-        const trackWidth = CHASSIS_WIDTH - 0.2;
-
         // Front-left
         this.vehicle.addWheel({
             ...wheelOptions,
-            chassisConnectionPointLocal: new CANNON.Vec3(wheelBase / 2, -0.2, trackWidth / 2),
+            chassisConnectionPointLocal: new CANNON.Vec3(WHEELBASE / 2, -0.2, TRACK_WIDTH / 2),
         });
 
         // Front-right
         this.vehicle.addWheel({
             ...wheelOptions,
-            chassisConnectionPointLocal: new CANNON.Vec3(wheelBase / 2, -0.2, -trackWidth / 2),
+            chassisConnectionPointLocal: new CANNON.Vec3(WHEELBASE / 2, -0.2, -TRACK_WIDTH / 2),
         });
 
         // Rear-left
         this.vehicle.addWheel({
             ...wheelOptions,
-            chassisConnectionPointLocal: new CANNON.Vec3(-wheelBase / 2, -0.2, trackWidth / 2),
+            chassisConnectionPointLocal: new CANNON.Vec3(-WHEELBASE / 2, -0.2, TRACK_WIDTH / 2),
         });
 
         // Rear-right
         this.vehicle.addWheel({
             ...wheelOptions,
-            chassisConnectionPointLocal: new CANNON.Vec3(-wheelBase / 2, -0.2, -trackWidth / 2),
+            chassisConnectionPointLocal: new CANNON.Vec3(-WHEELBASE / 2, -0.2, -TRACK_WIDTH / 2),
         });
     }
 

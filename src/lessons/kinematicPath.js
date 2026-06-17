@@ -32,12 +32,25 @@ function hermiteBasis11(t) {
     return t * t * t - t * t;
 }
 
+/**
+ * Wrap a yaw angle to the range [-π, π].
+ *
+ * @param {number} yaw - Angle in radians.
+ * @returns {number} Equivalent angle in [-π, π].
+ */
 export function normalizeYaw(yaw) {
     while (yaw > Math.PI) yaw -= 2 * Math.PI;
     while (yaw < -Math.PI) yaw += 2 * Math.PI;
     return yaw;
 }
 
+/**
+ * Compute the shortest signed rotation from `current` to `target`.
+ *
+ * @param {number} target - Target yaw in radians.
+ * @param {number} current - Current yaw in radians.
+ * @returns {number} Signed difference in [-π, π].
+ */
 export function yawDifference(target, current) {
     let diff = target - current;
     return normalizeYaw(diff);

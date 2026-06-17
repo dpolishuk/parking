@@ -3,13 +3,13 @@ import { DiagramRenderer } from './diagramRenderer.js';
 import { DiagramAnimator } from './diagramAnimator.js';
 import { PracticeScene } from './PracticeScene.js';
 import { computeKinematicPath } from './kinematicPath.js';
+import { WHEELBASE, TRACK_WIDTH } from '../vehicleConfig.js';
 import {
-    WHEELBASE,
-    TRACK_WIDTH,
     computeWheelPositions,
     computeAckermannSteering,
     computeWheelTracks,
 } from './ackermannTracks.js';
+import { TireTrailManager } from './TireTrailManager.js';
 
 /**
  * Main application controller for the parking lessons page.
@@ -188,14 +188,12 @@ export class LessonsApp {
         }
 
         this.activeCase = key;
-        console.log('Selected lesson:', key, lesson);
 
         if (this.titleEl) {
             this.titleEl.textContent = lesson.title;
         }
 
         const normalizedPhases = lesson.phases.map(phase => this.normalizePhase(phase));
-        console.log('Lesson phases:', normalizedPhases);
 
         this.renderDiagram(key, { ...lesson, phases: normalizedPhases });
         this.practiceScene?.setMode(key);
@@ -268,6 +266,97 @@ export class LessonsApp {
             getPracticeCameraName: () => this.practiceScene?.cameraName ?? null,
             resetPracticeCar: () => this.practiceScene?.reset(),
             getPracticeTrailPointCounts: () => this.practiceScene?.trailManager?.getPointCounts() ?? { fl: 0, fr: 0, rl: 0, rr: 0 },
+            getPracticeTrailState: () => {
+                const manager = this.practiceScene?.trailManager;
+                if (!manager) {
+                    return {
+                        counts: { fl: 0, fr: 0, rl: 0, rr: 0 },
+                        drawRanges: { fl: 0, fr: 0, rl: 0, rr: 0 },
+                        points: { fl: [], fr: [], rl: [], rr: [] },
+                    };
+                }
+                const counts = manager.getPointCounts();
+                const drawRanges = {};
+                const points = {};
+                for (const key of ['fl', 'fr', 'rl', 'rr']) {
+                    drawRanges[key] = manager.lines[key]?.geometry?.drawRange?.count ?? 0;
+                    points[key] = manager.buffers[key].map(p => ({ x: p.x, y: p.y, z: p.z }));
+                }
+                return { counts, drawRanges, points };
+            },
+            getPracticeInput: () => this.practiceScene?.input?.getInput() ?? { throttle: 0, brake: 0, steer: 0, reset: false },
+            runTireTrailManagerTests: () => {
+                const results = [];
+                const mockScene = {
+                    objects: [],
+                    add(obj) { this.objects.push(obj); },
+                    remove(obj) { this.objects = this.objects.filter(o => o !== obj); },
+                };
+
+                // Buffer truncation + finite point checks
+                const manager = new TireTrailManager(mockScene, 5);
+                for (let i = 0; i < 10; i++) {
+                    manager.sample({
+                        fl: { x: i, y: 0, z: i },
+                        fr: { x: i, y: 0, z: -i },
+                        rl: { x: -i, y: 0, z: i },
+                        rr: { x: -i, y: 0, z: -i },
+                    });
+                }
+                const counts = manager.getPointCounts();
+                results.push({
+                    name: 'buffer-truncation',
+                    pass: counts.fl === 5 && counts.fr === 5 && counts.rl === 5 && counts.rr === 5,
+                    counts,
+                });
+
+                // Clear empties buffers and draw range
+                manager.clear();
+                const cleared = manager.getPointCounts();
+                const clearedDrawRange = manager.lines.fl?.geometry?.drawRange?.count ?? -1;
+                results.push({
+                    name: 'clear',
+                    pass: cleared.fl === 0 && cleared.fr === 0 && cleared.rl === 0 && cleared.rr === 0 && clearedDrawRange === 0,
+                    cleared,
+                    clearedDrawRange,
+                });
+
+                // Empty input does not add points or crash
+                manager.sample({});
+                const empty = manager.getPointCounts();
+                results.push({
+                    name: 'empty-input',
+                    pass: empty.fl === 0 && empty.fr === 0 && empty.rl === 0 && empty.rr === 0,
+                    empty,
+                });
+
+                // Dispose removes lines and frees resources
+                manager.dispose();
+                results.push({
+                    name: 'dispose',
+                    pass: Object.keys(manager.lines).length === 0 && Object.keys(manager.materials).length === 0,
+                    lineKeys: Object.keys(manager.lines),
+                    materialKeys: Object.keys(manager.materials),
+                });
+
+                // Color mapping: front = orange, rear = cyan
+                const colorManager = new TireTrailManager(mockScene, 5);
+                const flColor = colorManager.materials.fl?.color?.getHex?.();
+                const frColor = colorManager.materials.fr?.color?.getHex?.();
+                const rlColor = colorManager.materials.rl?.color?.getHex?.();
+                const rrColor = colorManager.materials.rr?.color?.getHex?.();
+                colorManager.dispose();
+                results.push({
+                    name: 'axle-colors',
+                    pass: flColor === 0xf97316 && frColor === 0xf97316 && rlColor === 0x22d3ee && rrColor === 0x22d3ee,
+                    flColor,
+                    frColor,
+                    rlColor,
+                    rrColor,
+                });
+
+                return results;
+            },
             computeKinematicPath: (start, target, steps) => computeKinematicPath(start, target, steps),
             getWheelbase: () => WHEELBASE,
             getTrackWidth: () => TRACK_WIDTH,

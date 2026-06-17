@@ -99,9 +99,15 @@ backIn: {
   `PracticeScene`.
 - **Diagram rendering**: `DiagramRenderer` builds the SVG roadmap, path, and
   cartoon car. `DiagramAnimator` moves the car through phases using a single
-  `requestAnimationFrame` loop.
+  `requestAnimationFrame` loop. The diagram also renders Ackermann-correct
+  wheel tracks (orange front, cyan rear) and steered wheel markers at each
+  phase pose.
 - **Practice scene**: `PracticeScene` reuses the same physics, vehicle, and
   scene classes as the simulator but renders inside a smaller container and
-  supports camera presets.
+  supports camera presets. Driven wheels leave persistent tire trails whose
+  geometry matches the same wheelbase and track width used in the SVG diagram.
+- **Shared vehicle config**: `src/vehicleConfig.js` is the single source of
+  truth for `WHEELBASE` (2.8 m) and `TRACK_WIDTH` (1.6 m), used by both the
+  Cannon-es raycast vehicle and the SVG geometry helpers.
 - **Test API**: Both apps expose a narrow `window.__*TestApi` object for
   Playwright tests instead of leaking the full application instances.

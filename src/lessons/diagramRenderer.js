@@ -1,9 +1,10 @@
 import { poseToSvgTransform } from './svgUtils.js';
-import { computeKinematicPath } from './kinematicPath.js';
+import { computeKinematicPath, yawDifference } from './kinematicPath.js';
 import {
     WHEELBASE,
     TRACK_WIDTH,
     computeWheelPositions,
+    computeAckermannSteering,
     computeWheelTracks,
 } from './ackermannTracks.js';
 
@@ -15,6 +16,51 @@ function createSvgElement(tag, attrs = {}) {
         el.setAttribute(key, value);
     }
     return el;
+}
+
+/**
+ * Concatenate the kinematic path segments of a lesson into one continuous
+ * pose sequence. The shared phase pose between consecutive segments is only
+ * included once.
+ *
+ * @param {{ phases: Array<{ carPose: { x: number, z: number, yaw: number } }> }} lesson
+ * @returns {Array<{ x: number, z: number, yaw: number }>}
+ */
+function computeLessonPoses(lesson) {
+    const phases = lesson.phases;
+    if (phases.length < 2) return phases.map(p => p.carPose);
+
+    const poses = [];
+    for (let i = 0; i < phases.length - 1; i++) {
+        const segment = computeKinematicPath(phases[i].carPose, phases[i + 1].carPose, 20);
+        if (i === 0) {
+            poses.push(...segment);
+        } else {
+            // Skip the first pose because it equals the last pose of the previous segment.
+            poses.push(...segment.slice(1));
+        }
+    }
+    return poses;
+}
+
+/**
+ * Estimate signed path curvature at a pose index using its neighbours.
+ * Positive curvature means a left turn (clockwise in our (x, z) convention).
+ *
+ * @param {Array<{ x: number, z: number, yaw: number }>} poses
+ * @param {number} index
+ * @returns {number}
+ */
+function computePoseCurvature(poses, index) {
+    const prev = poses[index - 1];
+    const next = poses[index + 1];
+    if (!prev || !next) return 0;
+
+    const ds = Math.hypot(next.x - prev.x, next.z - prev.z);
+    if (ds < 1e-6) return 0;
+
+    const deltaYaw = yawDifference(next.yaw, prev.yaw);
+    return deltaYaw / ds;
 }
 
 /**
@@ -94,16 +140,10 @@ export class DiagramRenderer {
     }
 
     renderPath(svg) {
-        const phases = this.lesson.phases;
-        if (phases.length < 2) return;
+        const poses = computeLessonPoses(this.lesson);
+        if (poses.length < 2) return;
 
-        const pathPoints = [];
-        for (let i = 0; i < phases.length - 1; i++) {
-            const segment = computeKinematicPath(phases[i].carPose, phases[i + 1].carPose, 20);
-            for (const pose of segment) {
-                pathPoints.push(`${pose.x.toFixed(3)},${(-pose.z).toFixed(3)}`);
-            }
-        }
+        const pathPoints = poses.map(pose => `${pose.x.toFixed(3)},${(-pose.z).toFixed(3)}`);
 
         const path = createSvgElement('polyline', {
             points: pathPoints.join(' '),
@@ -120,23 +160,13 @@ export class DiagramRenderer {
         const phases = this.lesson.phases;
         if (phases.length < 2) return;
 
-        const poses = [];
-        for (let i = 0; i < phases.length - 1; i++) {
-            const segment = computeKinematicPath(phases[i].carPose, phases[i + 1].carPose, 20);
-            // Avoid duplicating the shared phase pose between segments.
-            if (i === 0) {
-                poses.push(...segment);
-            } else {
-                poses.push(...segment.slice(1));
-            }
-        }
-
+        const poses = computeLessonPoses(this.lesson);
         if (poses.length === 0) return;
 
         const tracks = computeWheelTracks(poses, WHEELBASE, TRACK_WIDTH);
 
-        const frontGroup = createSvgElement('g', { 'data-testid': 'wheel-track-group' });
-        const rearGroup = createSvgElement('g', { 'data-testid': 'wheel-track-group' });
+        const frontGroup = createSvgElement('g', { 'data-testid': 'wheel-track-group-front' });
+        const rearGroup = createSvgElement('g', { 'data-testid': 'wheel-track-group-rear' });
 
         for (const [key, points] of Object.entries(tracks)) {
             const isFront = key.startsWith('f');
@@ -167,34 +197,35 @@ export class DiagramRenderer {
         this.renderWheelMarkers(svg, phases.map(p => p.carPose));
     }
 
-    renderWheelMarkers(svg, poses) {
+    renderWheelMarkers(svg, phasePoses) {
         const group = createSvgElement('g', { 'data-testid': 'wheel-marker-group' });
-        const halfL = WHEELBASE / 2;
-        const halfW = TRACK_WIDTH / 2;
 
-        const localOffsets = [
-            { x: -halfW, z: halfL },
-            { x: halfW, z: halfL },
-            { x: -halfW, z: -halfL },
-            { x: halfW, z: -halfL },
-        ];
+        for (let i = 0; i < phasePoses.length; i++) {
+            const pose = phasePoses[i];
+            const curvature = computePoseCurvature(phasePoses, i);
+            const steering = computeAckermannSteering(curvature, WHEELBASE, TRACK_WIDTH);
+            const positions = computeWheelPositions(pose, WHEELBASE, TRACK_WIDTH);
 
-        for (const pose of poses) {
-            for (const offset of localOffsets) {
-                const cos = Math.cos(pose.yaw);
-                const sin = Math.sin(pose.yaw);
-                const wx = pose.x + (offset.x * cos - offset.z * sin);
-                const wz = pose.z + (offset.x * sin + offset.z * cos);
+            for (const key of ['fl', 'fr', 'rl', 'rr']) {
+                const isFront = key.startsWith('f');
+                const position = positions[key];
+                const rotation = isFront
+                    ? pose.yaw + steering[key]
+                    : pose.yaw;
 
-                const marker = createSvgElement('circle', {
-                    cx: wx.toFixed(3),
-                    cy: (-wz).toFixed(3),
-                    r: '0.12',
-                    fill: '#ffffff',
-                    opacity: '0.5',
+                const markerGroup = createSvgElement('g', {
+                    transform: `translate(${position.x.toFixed(3)}, ${(-position.z).toFixed(3)}) rotate(${(rotation * 180 / Math.PI).toFixed(3)})`,
                     'data-testid': 'wheel-marker',
+                    'data-wheel': key,
+                    'data-axle': isFront ? 'front' : 'rear',
                 });
-                group.appendChild(marker);
+
+                const marker = createSvgElement('rect', {
+                    x: '-0.12', y: '-0.18', width: '0.24', height: '0.36',
+                    rx: '0.04', fill: '#ffffff', opacity: '0.6',
+                });
+                markerGroup.appendChild(marker);
+                group.appendChild(markerGroup);
             }
         }
 
@@ -266,17 +297,36 @@ export class DiagramRenderer {
         // Wheels, aligned with the shared wheelbase/track constants.
         const halfL = WHEELBASE / 2;
         const halfW = TRACK_WIDTH / 2;
-        const wheelPositions = [
-            { cx: -halfW, cy: -halfL },
-            { cx: halfW, cy: -halfL },
-            { cx: -halfW, cy: halfL },
-            { cx: halfW, cy: halfL },
+        const wheelDefs = [
+            { key: 'fl', cx: -halfW, cy: -halfL },
+            { key: 'fr', cx: halfW, cy: -halfL },
+            { key: 'rl', cx: -halfW, cy: halfL },
+            { key: 'rr', cx: halfW, cy: halfL },
         ];
-        for (const pos of wheelPositions) {
-            const wheel = createSvgElement('circle', {
-                cx: pos.cx.toFixed(3), cy: pos.cy.toFixed(3), r: '0.22', fill: '#111827',
+
+        group.frontWheels = [];
+        group.rearWheels = [];
+
+        for (const def of wheelDefs) {
+            const isFront = def.key.startsWith('f');
+            const wheel = createSvgElement('g', {
+                'data-wheel': def.key,
+                'data-axle': isFront ? 'front' : 'rear',
             });
+
+            const rect = createSvgElement('rect', {
+                x: '-0.12', y: '-0.18', width: '0.24', height: '0.36',
+                rx: '0.04', fill: '#111827',
+            });
+            wheel.appendChild(rect);
+            wheel.setAttribute('transform', `translate(${def.cx.toFixed(3)}, ${def.cy.toFixed(3)})`);
+
             group.appendChild(wheel);
+            if (isFront) {
+                group.frontWheels.push(wheel);
+            } else {
+                group.rearWheels.push(wheel);
+            }
         }
 
         return group;

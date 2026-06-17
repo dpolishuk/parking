@@ -10,18 +10,9 @@
  * SVG Y (i.e. world +z).
  */
 
-export const WHEELBASE = 2.8;
-export const TRACK_WIDTH = 1.6;
+import { WHEELBASE, TRACK_WIDTH } from '../vehicleConfig.js';
 
-const HALF_WHEELBASE = WHEELBASE / 2;
-const HALF_TRACK = TRACK_WIDTH / 2;
-
-const LOCAL_WHEEL_OFFSETS = {
-    fl: { x: -HALF_TRACK, z: HALF_WHEELBASE },
-    fr: { x: HALF_TRACK, z: HALF_WHEELBASE },
-    rl: { x: -HALF_TRACK, z: -HALF_WHEELBASE },
-    rr: { x: HALF_TRACK, z: -HALF_WHEELBASE },
-};
+export { WHEELBASE, TRACK_WIDTH };
 
 /**
  * Rotate a 2D vector by yaw.

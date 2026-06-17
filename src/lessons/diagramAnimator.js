@@ -1,8 +1,9 @@
 import { poseToSvgTransform } from './svgUtils.js';
-import { computeKinematicPath } from './kinematicPath.js';
+import { computeKinematicPath, yawDifference } from './kinematicPath.js';
+import { WHEELBASE, TRACK_WIDTH, computeAckermannSteering } from './ackermannTracks.js';
 
 function clamp(value, min, max) {
-    return Math.max(min, Math.min(max, value));
+    return Math.max(min, Math.min(value, max));
 }
 
 function lerp(a, b, t) {
@@ -25,6 +26,38 @@ function samplePath(path, t) {
     const i1 = Math.min(i0 + 1, maxIndex);
     const localT = rawIndex - i0;
     return lerpPose(path[i0], path[i1], localT);
+}
+
+/**
+ * Estimate signed path curvature at parameter t using adjacent path poses.
+ * @param {Array<{x:number,z:number,yaw:number}>} path
+ * @param {number} t
+ * @returns {number}
+ */
+function computePathCurvature(path, t) {
+    const maxIndex = path.length - 1;
+    const rawIndex = t * maxIndex;
+    const i = Math.min(Math.floor(rawIndex), maxIndex);
+    const prev = path[Math.max(0, i - 1)];
+    const next = path[Math.min(path.length - 1, i + 1)];
+    const ds = Math.hypot(next.x - prev.x, next.z - prev.z);
+    if (ds < 1e-6) return 0;
+    return yawDifference(next.yaw, prev.yaw) / ds;
+}
+
+/**
+ * Estimate signed curvature around a phase pose using adjacent lesson phases.
+ * @param {Array<{carPose:{x:number,z:number,yaw:number}}>} phases
+ * @param {number} index
+ * @returns {number}
+ */
+function computePhaseCurvature(phases, index) {
+    const prev = phases[index - 1]?.carPose;
+    const next = phases[index + 1]?.carPose;
+    if (!prev || !next) return 0;
+    const ds = Math.hypot(next.x - prev.x, next.z - prev.z);
+    if (ds < 1e-6) return 0;
+    return yawDifference(next.yaw, prev.yaw) / ds;
 }
 
 /**
@@ -106,7 +139,8 @@ export class DiagramAnimator {
 
         const phase = this.phases[safeIndex];
         if (phase) {
-            this.updateCarTransform(phase.carPose);
+            const curvature = computePhaseCurvature(this.phases, safeIndex);
+            this.updateCarTransform(phase.carPose, curvature);
             this.updateCaption(phase.caption);
         }
 
@@ -117,10 +151,37 @@ export class DiagramAnimator {
     /**
      * Apply a car pose to the SVG car group.
      * @param {{ x: number, z: number, yaw: number }} pose
+     * @param {number} [curvature] - Optional signed path curvature for steering the front wheels.
      */
-    updateCarTransform(pose) {
+    updateCarTransform(pose, curvature = 0) {
         if (this.carGroup) {
             this.carGroup.setAttribute('transform', poseToSvgTransform(pose));
+        }
+
+        this.updateFrontWheels(curvature);
+    }
+
+    /**
+     * Rotate the cartoon car's front wheels by the Ackermann-correct angles.
+     * @param {number} curvature
+     */
+    updateFrontWheels(curvature) {
+        if (!this.carGroup || !this.carGroup.frontWheels) return;
+
+        const steering = computeAckermannSteering(curvature, WHEELBASE, TRACK_WIDTH);
+        const leftAngle = steering.fl * 180 / Math.PI;
+        const rightAngle = steering.fr * 180 / Math.PI;
+
+        // frontWheels order matches the createCartoonCar definition: fl, fr.
+        if (this.carGroup.frontWheels[0]) {
+            const transform = this.carGroup.frontWheels[0].getAttribute('transform') ?? '';
+            const translate = transform.replace(/\s*rotate\([^)]*\)/g, '').trim();
+            this.carGroup.frontWheels[0].setAttribute('transform', `${translate} rotate(${leftAngle.toFixed(3)})`);
+        }
+        if (this.carGroup.frontWheels[1]) {
+            const transform = this.carGroup.frontWheels[1].getAttribute('transform') ?? '';
+            const translate = transform.replace(/\s*rotate\([^)]*\)/g, '').trim();
+            this.carGroup.frontWheels[1].setAttribute('transform', `${translate} rotate(${rightAngle.toFixed(3)})`);
         }
     }
 
@@ -237,7 +298,8 @@ export class DiagramAnimator {
             const elapsed = now - startTime;
             const t = Math.min(elapsed / this.segmentDuration, 1);
             const pose = samplePath(path, t);
-            this.updateCarTransform(pose);
+            const curvature = computePathCurvature(path, t);
+            this.updateCarTransform(pose, curvature);
 
             if (t < 1) {
                 this.animationFrameId = requestAnimationFrame(step);
@@ -267,7 +329,8 @@ export class DiagramAnimator {
             const targetPose = this.phases[this.phaseIndex + 1].carPose;
             const path = computeKinematicPath(startPose, targetPose, 24);
             const pose = samplePath(path, t);
-            this.updateCarTransform(pose);
+            const curvature = computePathCurvature(path, t);
+            this.updateCarTransform(pose, curvature);
 
             if (t >= 1) {
                 this.phaseIndex += 1;

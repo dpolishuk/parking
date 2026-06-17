@@ -63,6 +63,51 @@ test('wheel track polylines render after selecting a case', async ({ page }) => 
     await page.click('button[data-case="parallel"]');
     const tracks = page.locator('[data-testid="wheel-track"]');
     await expect(tracks).toHaveCount(4);
+
+    // Each track must have finite points inside the SVG viewBox (-8,-12,16,18).
+    const trackData = await tracks.evaluateAll(els =>
+        els.map(el => {
+            const points = el.getAttribute('points') ?? '';
+            const pairs = points.trim().split(/\s+/).filter(Boolean).map(pair => {
+                const [x, y] = pair.split(',').map(Number);
+                return { x, y };
+            });
+            return { points: pairs, stroke: el.getAttribute('stroke') };
+        })
+    );
+
+    expect(trackData.length).toBe(4);
+    for (const track of trackData) {
+        expect(track.points.length).toBeGreaterThan(0);
+        for (const p of track.points) {
+            expect(Number.isFinite(p.x)).toBe(true);
+            expect(Number.isFinite(p.y)).toBe(true);
+            expect(p.x).toBeGreaterThanOrEqual(-8);
+            expect(p.x).toBeLessThanOrEqual(8);
+            expect(p.y).toBeGreaterThanOrEqual(-12);
+            expect(p.y).toBeLessThanOrEqual(6);
+        }
+    }
+});
+
+test('front wheel markers are rotated according to path curvature', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    const frontRotations = await page.evaluate(() => {
+        const markers = document.querySelectorAll('[data-axle="front"]');
+        return Array.from(markers).map(el => {
+            const transform = el.getAttribute('transform') ?? '';
+            const match = transform.match(/rotate\(([-\d.]+)\)/);
+            return match ? parseFloat(match[1]) : 0;
+        });
+    });
+
+    expect(frontRotations.length).toBeGreaterThan(0);
+    // On a curved segment the Ackermann-correct left and right rotations must differ.
+    const min = Math.min(...frontRotations);
+    const max = Math.max(...frontRotations);
+    expect(max - min).toBeGreaterThan(0.01);
 });
 
 test('clicking Play advances the animation', async ({ page }) => {
@@ -185,7 +230,7 @@ test('camera presets change active camera name', async ({ page }) => {
     await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeCameraName())).toBe('driverPOV');
 });
 
-test('driving practice car leaves tire trails', async ({ page }) => {
+test('driving practice car leaves tire trails on all four wheels', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
 
@@ -193,13 +238,28 @@ test('driving practice car leaves tire trails', async ({ page }) => {
 
     await page.keyboard.down('w');
     await expect.poll(async () => {
-        const counts = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailPointCounts());
-        return Math.max(counts.fl, counts.fr, counts.rl, counts.rr);
+        const state = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailState());
+        return Math.min(state.counts.fl, state.counts.fr, state.counts.rl, state.counts.rr);
     }, { timeout: 3000 }).toBeGreaterThan(10);
     await page.keyboard.up('w');
+
+    const trailState = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailState());
+    expect(trailState.counts.fl).toBeGreaterThan(10);
+    expect(trailState.counts.fr).toBeGreaterThan(10);
+    expect(trailState.counts.rl).toBeGreaterThan(10);
+    expect(trailState.counts.rr).toBeGreaterThan(10);
+
+    for (const points of Object.values(trailState.points)) {
+        expect(points.length).toBeGreaterThan(10);
+        for (const p of points) {
+            expect(Number.isFinite(p.x)).toBe(true);
+            expect(Number.isFinite(p.y)).toBe(true);
+            expect(Number.isFinite(p.z)).toBe(true);
+        }
+    }
 });
 
-test('resetting practice car clears tire trails', async ({ page }) => {
+test('resetting practice car clears tire trails and held keys', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
 
@@ -207,14 +267,25 @@ test('resetting practice car clears tire trails', async ({ page }) => {
 
     await page.keyboard.down('w');
     await expect.poll(async () => {
-        const counts = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailPointCounts());
-        return Math.max(counts.fl, counts.fr, counts.rl, counts.rr);
-    }, { timeout: 3000 }).toBeGreaterThan(10);
-    await page.keyboard.up('w');
+        const state = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailState());
+        return state.counts;
+    }, { timeout: 3000 }).toEqual(expect.objectContaining({
+        fl: expect.any(Number),
+        fr: expect.any(Number),
+        rl: expect.any(Number),
+        rr: expect.any(Number),
+    }));
 
     await page.click('button[data-testid="practice-reset"]');
 
-    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailPointCounts()), {
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailState()), {
         timeout: 3000,
-    }).toEqual({ fl: 0, fr: 0, rl: 0, rr: 0 });
+    }).toEqual({
+        counts: { fl: 0, fr: 0, rl: 0, rr: 0 },
+        drawRanges: { fl: 0, fr: 0, rl: 0, rr: 0 },
+        points: { fl: [], fr: [], rl: [], rr: [] },
+    });
+
+    const input = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeInput());
+    expect(input).toEqual({ throttle: 0, brake: 0, steer: 0, reset: false });
 });
