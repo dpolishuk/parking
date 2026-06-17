@@ -6,6 +6,7 @@ import { Scene } from '../scene/Scene.js';
 import { KeyboardInput } from '../input/KeyboardInput.js';
 import { CameraPresets } from './CameraPresets.js';
 import { LESSONS } from './lessonData.js';
+import { TireTrailManager } from './TireTrailManager.js';
 
 const MAX_ACCUMULATED_TIME = 0.25;
 
@@ -38,6 +39,8 @@ export class PracticeScene {
 
         this.carMesh = new CarMesh();
         this.scene.add(this.carMesh.getMesh());
+
+        this.trailManager = new TireTrailManager(this.scene);
 
         this.vehicle = null;
 
@@ -83,6 +86,8 @@ export class PracticeScene {
             return;
         }
 
+        this.trailManager?.clear();
+
         this.mode = mode;
         this.startPose = this.getStartPose(mode);
 
@@ -104,6 +109,7 @@ export class PracticeScene {
 
     /** Reset the vehicle to the current lesson start pose. */
     reset() {
+        this.trailManager?.clear();
         this.vehicle?.reset();
         this.applyCameraPreset(this.cameraName);
     }
@@ -187,6 +193,15 @@ export class PracticeScene {
         const vehicle = this.vehicle.getVehicle();
 
         this.carMesh.update(chassisBody, vehicle);
+
+        this.trailManager.sample({
+            fl: vehicle.wheelInfos[0].worldTransform.position,
+            fr: vehicle.wheelInfos[1].worldTransform.position,
+            rl: vehicle.wheelInfos[2].worldTransform.position,
+            rr: vehicle.wheelInfos[3].worldTransform.position,
+        });
+        this.trailManager.updateGeometry();
+
         this.applyCameraPreset(this.cameraName);
     }
 
@@ -205,6 +220,8 @@ export class PracticeScene {
 
         this.input?.destroy();
         window.removeEventListener('resize', this._onResize);
+
+        this.trailManager?.dispose();
 
         if (this.vehicle) {
             const vehicle = this.vehicle.getVehicle();

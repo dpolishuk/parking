@@ -184,3 +184,37 @@ test('camera presets change active camera name', async ({ page }) => {
     await page.click('button[data-testid="camera-driver"]');
     await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeCameraName())).toBe('driverPOV');
 });
+
+test('driving practice car leaves tire trails', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() !== null, null, { timeout: 5000 });
+
+    await page.keyboard.down('w');
+    await expect.poll(async () => {
+        const counts = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailPointCounts());
+        return Math.max(counts.fl, counts.fr, counts.rl, counts.rr);
+    }, { timeout: 3000 }).toBeGreaterThan(10);
+    await page.keyboard.up('w');
+});
+
+test('resetting practice car clears tire trails', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() !== null, null, { timeout: 5000 });
+
+    await page.keyboard.down('w');
+    await expect.poll(async () => {
+        const counts = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailPointCounts());
+        return Math.max(counts.fl, counts.fr, counts.rl, counts.rr);
+    }, { timeout: 3000 }).toBeGreaterThan(10);
+    await page.keyboard.up('w');
+
+    await page.click('button[data-testid="practice-reset"]');
+
+    await expect.poll(async () => page.evaluate(() => window.__lessonsAppTestApi.getPracticeTrailPointCounts()), {
+        timeout: 3000,
+    }).toEqual({ fl: 0, fr: 0, rl: 0, rr: 0 });
+});

@@ -267,6 +267,7 @@ export class LessonsApp {
             setPracticeCamera: (name) => this.practiceScene?.setCamera(name),
             getPracticeCameraName: () => this.practiceScene?.cameraName ?? null,
             resetPracticeCar: () => this.practiceScene?.reset(),
+            getPracticeTrailPointCounts: () => this.practiceScene?.trailManager?.getPointCounts() ?? { fl: 0, fr: 0, rl: 0, rr: 0 },
             computeKinematicPath: (start, target, steps) => computeKinematicPath(start, target, steps),
             getWheelbase: () => WHEELBASE,
             getTrackWidth: () => TRACK_WIDTH,
