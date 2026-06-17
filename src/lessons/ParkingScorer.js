@@ -565,6 +565,37 @@ function checkFrontBoundaryClearance(rule, attempt, violations, checks) {
     }
 }
 
+function checkRearBoundaryClearance(rule, attempt, violations, checks) {
+    if (!isFiniteNumber(attempt.rearBoundaryClearance)) return;
+
+    const value = attempt.rearBoundaryClearance;
+    checks.push({ name: 'rearBoundaryClearance', value, rule });
+
+    if (isFiniteNumber(rule.seriousUnder) && value <= rule.seriousUnder) {
+        addAlignmentViolation(
+            violations,
+            'rear-boundary-crossing',
+            'serious',
+            'Vehicle crossed the rear boundary clearance limit.',
+            'attempt.rearBoundaryClearance',
+            value,
+            rule.seriousUnder
+        );
+        return;
+    }
+    if (isFiniteNumber(rule.min) && value < rule.min) {
+        addAlignmentViolation(
+            violations,
+            'rear-boundary-close',
+            'minor',
+            'Vehicle stopped too close to the rear boundary.',
+            'attempt.rearBoundaryClearance',
+            value,
+            rule.min
+        );
+    }
+}
+
 function checkAlignment(lesson, attempt, violations, breakdown) {
     const alignment = lesson.scoringRubric?.alignment;
     if (!isObject(alignment)) return;
@@ -597,6 +628,9 @@ function checkAlignment(lesson, attempt, violations, breakdown) {
     }
     if (isObject(alignment.frontBoundaryClearance)) {
         checkFrontBoundaryClearance(alignment.frontBoundaryClearance, attempt, violations, checks);
+    }
+    if (isObject(alignment.rearBoundaryClearance)) {
+        checkRearBoundaryClearance(alignment.rearBoundaryClearance, attempt, violations, checks);
     }
     if (isObject(alignment.angleHeadingMatch)) {
         checkOffsetRule(
@@ -712,6 +746,7 @@ function validateAttemptShape(lesson, attempt, violations, breakdown) {
     valid = optionalNumber(attempt.gapLongitudinalOffset, 'attempt.gapLongitudinalOffset', violations) && valid;
     valid = optionalNumber(attempt.longitudinalOffset, 'attempt.longitudinalOffset', violations) && valid;
     valid = optionalNumber(attempt.frontBoundaryClearance, 'attempt.frontBoundaryClearance', violations) && valid;
+    valid = optionalNumber(attempt.rearBoundaryClearance, 'attempt.rearBoundaryClearance', violations) && valid;
     valid = optionalNumber(attempt.angleHeadingError, 'attempt.angleHeadingError', violations) && valid;
     valid = optionalNumber(attempt.parallelHeadingError, 'attempt.parallelHeadingError', violations) && valid;
     valid = optionalArray(attempt.contacts, 'attempt.contacts', violations) && valid;

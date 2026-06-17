@@ -12,6 +12,8 @@ const MAX_ACCUMULATED_TIME = 0.25;
 const MOVING_SPEED_KMH = 0.5;
 const VEHICLE_HALF_WIDTH = 0.95;
 const VEHICLE_HALF_LENGTH = 2.25;
+const INCIDENT_EPSILON = 1e-6;
+const OBSTACLE_CENTER_MARGIN = 0.05;
 
 function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value);
@@ -62,6 +64,18 @@ function distancePointToSegment(point, from, to) {
     return Math.hypot(point.x - closest.x, point.z - closest.z);
 }
 
+function hasFinitePoint(point) {
+    return isFiniteNumber(point?.x) && isFiniteNumber(point?.z);
+}
+
+function scenarioItemText(item) {
+    return [
+        item?.id,
+        item?.type,
+        item?.role,
+    ].filter(Boolean).join(' ').toLowerCase();
+}
+
 function findScenarioLine(lesson, matcher) {
     for (const collectionName of ['boundaries', 'markers']) {
         const collection = lesson?.scenario?.[collectionName];
@@ -81,6 +95,86 @@ function findScenarioLine(lesson, matcher) {
     }
 
     return null;
+}
+
+function lineNormal(from, to) {
+    if (!hasFinitePoint(from) || !hasFinitePoint(to)) return null;
+
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const length = Math.hypot(dx, dz);
+    if (length === 0) return null;
+
+    return { x: -dz / length, z: dx / length };
+}
+
+function vehicleHalfExtentAlongNormal(pose, normal) {
+    const lateralAxis = { x: Math.cos(pose.yaw), z: Math.sin(pose.yaw) };
+    const longitudinalAxis = { x: -Math.sin(pose.yaw), z: Math.cos(pose.yaw) };
+    return Math.abs(normal.x * lateralAxis.x + normal.z * lateralAxis.z) * VEHICLE_HALF_WIDTH
+        + Math.abs(normal.x * longitudinalAxis.x + normal.z * longitudinalAxis.z) * VEHICLE_HALF_LENGTH;
+}
+
+function lineVehicleClearance(pose, line) {
+    const distance = distancePointToSegment(pose, line?.from, line?.to);
+    const normal = lineNormal(line?.from, line?.to);
+    if (!isFiniteNumber(distance) || !normal) return null;
+
+    return distance - vehicleHalfExtentAlongNormal(pose, normal);
+}
+
+function goalZoneCrossing(goalZone, pose) {
+    if (!goalZone?.id || !goalZone.center || !goalZone.size) return null;
+
+    const local = localPoseInGoalZone(pose, goalZone);
+    const tolerance = goalZone.positionTolerance ?? {};
+    const lateralLimit = goalZone.size.width / 2 + (isFiniteNumber(tolerance.x) ? tolerance.x : 0);
+    const longitudinalLimit = goalZone.size.length / 2 + (isFiniteNumber(tolerance.z) ? tolerance.z : 0);
+    if (
+        !isFiniteNumber(local.x)
+        || !isFiniteNumber(local.z)
+        || !isFiniteNumber(lateralLimit)
+        || !isFiniteNumber(longitudinalLimit)
+    ) {
+        return null;
+    }
+
+    if (Math.abs(local.x) <= lateralLimit && Math.abs(local.z) <= longitudinalLimit) {
+        return null;
+    }
+
+    return {
+        boundaryId: goalZone.id,
+        targetId: goalZone.id,
+        targetType: 'goal-zone',
+    };
+}
+
+function obstacleCenterContact(pose, obstacle) {
+    if (!obstacle?.id || !obstacle.pose || !obstacle.size) return null;
+
+    const local = localPoseInGoalZone(pose, { center: obstacle.pose });
+    const halfWidth = obstacle.size.width / 2 + OBSTACLE_CENTER_MARGIN;
+    const halfLength = obstacle.size.length / 2 + OBSTACLE_CENTER_MARGIN;
+    if (
+        !isFiniteNumber(local.x)
+        || !isFiniteNumber(local.z)
+        || !isFiniteNumber(halfWidth)
+        || !isFiniteNumber(halfLength)
+    ) {
+        return null;
+    }
+
+    if (Math.abs(local.x) > halfWidth || Math.abs(local.z) > halfLength) {
+        return null;
+    }
+
+    return {
+        targetId: obstacle.id,
+        obstacleId: obstacle.id,
+        targetType: obstacle.type,
+        targetRole: obstacle.role,
+    };
 }
 
 /**
@@ -204,9 +298,35 @@ export class PracticeScene {
         this.maxSpeedKmh = 0;
         this.corrections = 0;
         this.harshInputCount = 0;
+        this.observationChecks = {};
         this.lastDirection = 0;
         this.lastSteerSign = 0;
         this.lastInput = { throttle: 0, brake: 0, steer: 0 };
+    }
+
+    /**
+     * Record whether the learner marked an observation prompt as completed.
+     * @param {string} promptId
+     * @param {boolean} checked
+     */
+    setObservationCheck(promptId, checked) {
+        if (!promptId) return;
+        this.observationChecks[promptId] = checked === true;
+    }
+
+    /**
+     * Build the explicit observation state for the active lesson.
+     * @param {object} [lesson]
+     * @returns {Record<string, boolean>}
+     */
+    getObservationChecks(lesson = LESSONS[this.mode]) {
+        const checks = {};
+        for (const prompt of lesson?.observationPrompts ?? []) {
+            if (prompt?.id) {
+                checks[prompt.id] = this.observationChecks?.[prompt.id] === true;
+            }
+        }
+        return checks;
     }
 
     /**
@@ -393,8 +513,63 @@ export class PracticeScene {
                 snapshot.frontBoundaryClearance = centerDistance - VEHICLE_HALF_LENGTH;
             }
         }
+        if (alignment.rearBoundaryClearance) {
+            const rearLine = findScenarioLine(lesson, text => text.includes('rear') || text.includes('back'));
+            const centerDistance = distancePointToSegment(finalPose, rearLine?.from, rearLine?.to);
+            if (isFiniteNumber(centerDistance)) {
+                snapshot.rearBoundaryClearance = centerDistance - VEHICLE_HALF_LENGTH;
+            }
+        }
 
         return snapshot;
+    }
+
+    /**
+     * Detect lightweight scenario incidents from the current pose.
+     * @param {object} lesson
+     * @param {{ x: number, z: number, yaw: number }} finalPose
+     * @returns {{ contacts: object[], boundaryCrossings: object[] }}
+     */
+    getScenarioIncidents(lesson, finalPose) {
+        const contacts = [];
+        const boundaryCrossings = [];
+
+        if (!isFiniteNumber(finalPose?.x) || !isFiniteNumber(finalPose?.z) || !isFiniteNumber(finalPose?.yaw)) {
+            return { contacts, boundaryCrossings };
+        }
+
+        const goalCrossing = goalZoneCrossing(lesson?.scenario?.goalZone, finalPose);
+        if (goalCrossing) {
+            boundaryCrossings.push(goalCrossing);
+        }
+
+        for (const boundary of lesson?.scenario?.boundaries ?? []) {
+            const clearance = lineVehicleClearance(finalPose, boundary);
+            if (!isFiniteNumber(clearance) || clearance > INCIDENT_EPSILON) continue;
+
+            const incident = {
+                boundaryId: boundary.id,
+                targetId: boundary.id,
+                targetType: boundary.type,
+                targetRole: boundary.role,
+                clearance,
+            };
+
+            if (scenarioItemText(boundary).includes('curb')) {
+                contacts.push({ ...incident, type: 'curb' });
+            } else {
+                boundaryCrossings.push(incident);
+            }
+        }
+
+        for (const obstacle of lesson?.scenario?.obstacles ?? []) {
+            const contact = obstacleCenterContact(finalPose, obstacle);
+            if (contact) {
+                contacts.push(contact);
+            }
+        }
+
+        return { contacts, boundaryCrossings };
     }
 
     /**
@@ -404,12 +579,7 @@ export class PracticeScene {
      */
     getAttemptSnapshot(lesson = LESSONS[this.mode]) {
         const finalPose = this.getFinalPose();
-        const observationChecks = {};
-        for (const prompt of lesson?.observationPrompts ?? []) {
-            if (prompt?.id) {
-                observationChecks[prompt.id] = true;
-            }
-        }
+        const incidents = this.getScenarioIncidents(lesson, finalPose);
 
         return {
             finalPose,
@@ -417,10 +587,33 @@ export class PracticeScene {
             maxSpeedKmh: this.maxSpeedKmh,
             harshInputCount: this.harshInputCount,
             corrections: this.corrections,
-            contacts: [],
-            boundaryCrossings: [],
-            observationChecks,
+            contacts: incidents.contacts,
+            boundaryCrossings: incidents.boundaryCrossings,
+            observationChecks: this.getObservationChecks(lesson),
         };
+    }
+
+    /**
+     * Move the vehicle to a deterministic pose for narrow browser tests.
+     * @param {{ x: number, z: number, yaw: number, y?: number }} pose
+     */
+    setVehiclePoseForTest(pose) {
+        const body = this.vehicle?.getChassisBody?.();
+        if (!body) return;
+
+        body.position.set(
+            isFiniteNumber(pose?.x) ? pose.x : body.position.x,
+            isFiniteNumber(pose?.y) ? pose.y : body.position.y,
+            isFiniteNumber(pose?.z) ? pose.z : body.position.z
+        );
+        if (isFiniteNumber(pose?.yaw)) {
+            body.quaternion.setFromEuler(0, pose.yaw, 0);
+        }
+        body.velocity.set(0, 0, 0);
+        body.angularVelocity.set(0, 0, 0);
+        body.wakeUp();
+        this.vehicle?.getVehicle?.()?.updateVehicle?.(0);
+        this.updateVisuals();
     }
 
     /** Sync the visual mesh and camera to the physics state. */

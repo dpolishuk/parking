@@ -89,6 +89,13 @@ function validateSize(value, path, errors) {
     requireFiniteNumber(value.length, `${path}.length`, errors);
 }
 
+function validateFiniteNumberFields(value, path, errors) {
+    if (!requireObject(value, path, errors)) return;
+    for (const [key, fieldValue] of Object.entries(value)) {
+        requireFiniteNumber(fieldValue, `${path}.${key}`, errors);
+    }
+}
+
 function validateStringItems(items, path, errors) {
     if (!requireArray(items, path, errors)) return;
     for (let index = 0; index < items.length; index += 1) {
@@ -267,6 +274,11 @@ function validateScoringRubric(rubric, path, errors) {
     if (isObject(rubric.heading)) {
         requireFiniteNumber(rubric.heading.maxError, `${path}.heading.maxError`, errors);
         requireFiniteNumber(rubric.heading.seriousError, `${path}.heading.seriousError`, errors);
+    }
+    if (isObject(rubric.alignment)) {
+        for (const [ruleName, rule] of Object.entries(rubric.alignment)) {
+            validateFiniteNumberFields(rule, `${path}.alignment.${ruleName}`, errors);
+        }
     }
     if (isObject(rubric.speedControl)) {
         requireFiniteNumber(rubric.speedControl.maxSpeed, `${path}.speedControl.maxSpeed`, errors);

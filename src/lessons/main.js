@@ -266,6 +266,7 @@ export class LessonsApp {
     /** Reset the active practice attempt and clear any stale score. */
     resetPracticeAttempt() {
         this.practiceScene?.reset();
+        this.clearObservationChecklist();
         this.clearPracticeScoreResult();
     }
 
@@ -346,6 +347,49 @@ export class LessonsApp {
     }
 
     /**
+     * @param {object} prompt
+     * @returns {HTMLLIElement}
+     */
+    createObservationChecklistItem(prompt) {
+        const li = document.createElement('li');
+        li.className = 'leading-snug';
+
+        const label = document.createElement('label');
+        label.className = 'flex items-start gap-2';
+
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.className = 'mt-0.5 h-3.5 w-3.5 accent-emerald-500';
+        input.dataset.testid = 'observation-check';
+        input.dataset.observationId = prompt.id ?? '';
+        input.addEventListener('change', () => {
+            this.practiceScene?.setObservationCheck(prompt.id, input.checked);
+        });
+        label.appendChild(input);
+
+        const text = document.createElement('span');
+        const heading = document.createElement('span');
+        heading.className = 'font-semibold text-gray-100';
+        heading.textContent = prompt.timing ? `${prompt.timing}:` : '';
+        text.appendChild(heading);
+        if (prompt.prompt) {
+            text.appendChild(document.createTextNode(` ${prompt.prompt}`));
+        }
+        label.appendChild(text);
+
+        li.appendChild(label);
+        return li;
+    }
+
+    /** Clear visible observation checklist state after resets. */
+    clearObservationChecklist() {
+        const checks = this.observationPromptsEl?.querySelectorAll('[data-testid="observation-check"]') ?? [];
+        for (const check of checks) {
+            check.checked = false;
+        }
+    }
+
+    /**
      * Render learner-facing study content for the selected lesson.
      * @param {object | null} lesson
      */
@@ -369,10 +413,7 @@ export class LessonsApp {
         this.renderStructuredList(
             this.observationPromptsEl,
             lesson?.observationPrompts ?? [],
-            prompt => this.createCompactListItem(
-                prompt.timing ? `${prompt.timing}:` : '',
-                prompt.prompt ?? ''
-            )
+            prompt => this.createObservationChecklistItem(prompt)
         );
 
         this.renderScenarioTargets(lesson?.scenario ?? null);
@@ -584,6 +625,10 @@ export class LessonsApp {
             rewind: () => this.animator?.rewind(),
             getPracticeMode: () => this.practiceScene?.mode ?? null,
             getPracticeStartPose: () => this.practiceScene?.startPose ?? null,
+            getPracticeAttemptSnapshot: () => {
+                const lesson = this.getActiveLesson();
+                return lesson ? this.practiceScene?.getAttemptSnapshot(lesson) ?? null : null;
+            },
             getPracticeChassisState: () => {
                 const body = this.practiceScene?.vehicle?.getChassisBody();
                 if (!body) return null;
@@ -594,6 +639,7 @@ export class LessonsApp {
                     v: body.velocity.length(),
                 };
             },
+            setPracticePose: (pose) => this.practiceScene?.setVehiclePoseForTest(pose),
             setPracticeCamera: (name) => this.practiceScene?.setCamera(name),
             getPracticeCameraName: () => this.practiceScene?.cameraName ?? null,
             resetPracticeCar: () => this.resetPracticeAttempt(),

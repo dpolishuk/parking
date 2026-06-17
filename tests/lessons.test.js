@@ -59,10 +59,13 @@ async function getLessonSnapshot(page, key) {
             })),
             scenario: {
                 goalZone: lesson.scenario.goalZone,
+                boundaries: lesson.scenario.boundaries,
                 boundary: lesson.scenario.boundaries[0],
                 boundaryIds: lesson.scenario.boundaries.map(boundary => boundary.id),
+                markers: lesson.scenario.markers,
                 marker: lesson.scenario.markers[0],
                 markerIds: lesson.scenario.markers.map(marker => marker.id),
+                obstacles: lesson.scenario.obstacles,
                 obstacle: lesson.scenario.obstacles[0],
                 obstacleIds: lesson.scenario.obstacles.map(obstacle => obstacle.id),
             },
@@ -72,6 +75,21 @@ async function getLessonSnapshot(page, key) {
 
 function extractNumbers(value) {
     return (value.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi) ?? []).map(Number);
+}
+
+function expectTransformToMatchPose(transform, pose) {
+    const numbers = extractNumbers(transform);
+    expect(numbers[0]).toBeCloseTo(pose.x, 3);
+    expect(numbers[1]).toBeCloseTo(-pose.z, 3);
+    expect(numbers[2]).toBeCloseTo(-(pose.yaw * 180) / Math.PI, 3);
+}
+
+async function expectScoreDomCleared(page) {
+    await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Not evaluated');
+    await expect(page.locator('[data-testid="practice-score-total"]')).toContainText('-- / 100');
+    await expect.poll(async () => page.locator('[data-testid="practice-score-breakdown"]').textContent()).toBe('');
+    await expect.poll(async () => page.locator('[data-testid="practice-score-violations"]').textContent()).toBe('');
+    await expect.poll(async () => page.locator('[data-testid="practice-score-feedback"]').textContent()).toBe('');
 }
 
 test('lessons page loads without console errors', async ({ page }) => {
@@ -184,38 +202,90 @@ for (const [key] of REQUIRED_CASES) {
         expect(goalAttrs.y).toBeCloseTo(-lesson.scenario.goalZone.size.length / 2, 3);
         expect(goalAttrs.width).toBeCloseTo(lesson.scenario.goalZone.size.width, 3);
         expect(goalAttrs.height).toBeCloseTo(lesson.scenario.goalZone.size.length, 3);
-        expect(extractNumbers(goalAttrs.transform)[0]).toBeCloseTo(lesson.scenario.goalZone.center.x, 3);
-        expect(extractNumbers(goalAttrs.transform)[1]).toBeCloseTo(-lesson.scenario.goalZone.center.z, 3);
+        expectTransformToMatchPose(goalAttrs.transform, lesson.scenario.goalZone.center);
 
-        const boundary = page.locator(`[data-testid="scenario-boundary"][data-scenario-id="${lesson.scenario.boundary.id}"]`);
-        await expect(boundary).toHaveCount(1);
-        const boundaryAttrs = await boundary.evaluate(el => ({
-            x1: Number(el.getAttribute('x1')),
-            y1: Number(el.getAttribute('y1')),
-            x2: Number(el.getAttribute('x2')),
-            y2: Number(el.getAttribute('y2')),
-        }));
-        expect(boundaryAttrs.x1).toBeCloseTo(lesson.scenario.boundary.from.x, 3);
-        expect(boundaryAttrs.y1).toBeCloseTo(-lesson.scenario.boundary.from.z, 3);
-        expect(boundaryAttrs.x2).toBeCloseTo(lesson.scenario.boundary.to.x, 3);
-        expect(boundaryAttrs.y2).toBeCloseTo(-lesson.scenario.boundary.to.z, 3);
-
-        await expect(page.locator('[data-testid="scenario-boundary"]')).toHaveCount(lesson.scenario.boundaryIds.length);
-        await expect(page.locator('[data-testid="scenario-marker"]')).toHaveCount(lesson.scenario.markerIds.length);
-        await expect(page.locator('[data-testid="scenario-obstacle"]')).toHaveCount(lesson.scenario.obstacleIds.length);
-
-        for (const id of [
-            ...lesson.scenario.boundaryIds,
-            ...lesson.scenario.markerIds,
-            ...lesson.scenario.obstacleIds,
-        ]) {
-            await expect(page.locator(`[data-scenario-id="${id}"]`)).toHaveCount(1);
+        await expect(page.locator('[data-testid="scenario-boundary"]')).toHaveCount(lesson.scenario.boundaries.length);
+        for (const expected of lesson.scenario.boundaries) {
+            const boundary = page.locator(`[data-testid="scenario-boundary"][data-scenario-id="${expected.id}"]`);
+            await expect(boundary).toHaveCount(1);
+            const attrs = await boundary.evaluate(el => ({
+                x1: Number(el.getAttribute('x1')),
+                y1: Number(el.getAttribute('y1')),
+                x2: Number(el.getAttribute('x2')),
+                y2: Number(el.getAttribute('y2')),
+            }));
+            expect(attrs.x1).toBeCloseTo(expected.from.x, 3);
+            expect(attrs.y1).toBeCloseTo(-expected.from.z, 3);
+            expect(attrs.x2).toBeCloseTo(expected.to.x, 3);
+            expect(attrs.y2).toBeCloseTo(-expected.to.z, 3);
         }
 
-        const obstacle = page.locator(`[data-testid="scenario-obstacle"][data-scenario-id="${lesson.scenario.obstacle.id}"]`);
-        const obstacleTransform = await obstacle.evaluate(el => el.getAttribute('transform') ?? '');
-        expect(extractNumbers(obstacleTransform)[0]).toBeCloseTo(lesson.scenario.obstacle.pose.x, 3);
-        expect(extractNumbers(obstacleTransform)[1]).toBeCloseTo(-lesson.scenario.obstacle.pose.z, 3);
+        await expect(page.locator('[data-testid="scenario-marker"]')).toHaveCount(lesson.scenario.markers.length);
+        for (const expected of lesson.scenario.markers) {
+            const marker = page.locator(`[data-testid="scenario-marker"][data-scenario-id="${expected.id}"]`);
+            await expect(marker).toHaveCount(1);
+            const attrs = await marker.evaluate(el => ({
+                tagName: el.tagName.toLowerCase(),
+                x1: Number(el.getAttribute('x1')),
+                y1: Number(el.getAttribute('y1')),
+                x2: Number(el.getAttribute('x2')),
+                y2: Number(el.getAttribute('y2')),
+                cx: Number(el.getAttribute('cx')),
+                cy: Number(el.getAttribute('cy')),
+            }));
+
+            if (expected.from && expected.to) {
+                expect(attrs.tagName).toBe('line');
+                expect(attrs.x1).toBeCloseTo(expected.from.x, 3);
+                expect(attrs.y1).toBeCloseTo(-expected.from.z, 3);
+                expect(attrs.x2).toBeCloseTo(expected.to.x, 3);
+                expect(attrs.y2).toBeCloseTo(-expected.to.z, 3);
+            } else {
+                expect(attrs.tagName).toBe('circle');
+                expect(attrs.cx).toBeCloseTo(expected.point.x, 3);
+                expect(attrs.cy).toBeCloseTo(-expected.point.z, 3);
+            }
+        }
+
+        await expect(page.locator('[data-testid="scenario-obstacle"]')).toHaveCount(lesson.scenario.obstacles.length);
+        for (const expected of lesson.scenario.obstacles) {
+            const obstacle = page.locator(`[data-testid="scenario-obstacle"][data-scenario-id="${expected.id}"]`);
+            await expect(obstacle).toHaveCount(1);
+            const attrs = await obstacle.evaluate(el => ({
+                transform: el.getAttribute('transform') ?? '',
+                vehicleBody: el.querySelector('rect') ? {
+                    x: Number(el.querySelector('rect').getAttribute('x')),
+                    y: Number(el.querySelector('rect').getAttribute('y')),
+                    width: Number(el.querySelector('rect').getAttribute('width')),
+                    height: Number(el.querySelector('rect').getAttribute('height')),
+                } : null,
+                conePoints: el.querySelector('polygon')?.getAttribute('points') ?? '',
+            }));
+            expectTransformToMatchPose(attrs.transform, expected.pose);
+
+            if (expected.type === 'vehicle') {
+                expect(attrs.vehicleBody).toEqual(expect.objectContaining({
+                    x: expect.any(Number),
+                    y: expect.any(Number),
+                    width: expect.any(Number),
+                    height: expect.any(Number),
+                }));
+                expect(attrs.vehicleBody.x).toBeCloseTo(-expected.size.width / 2, 3);
+                expect(attrs.vehicleBody.y).toBeCloseTo(-expected.size.length / 2, 3);
+                expect(attrs.vehicleBody.width).toBeCloseTo(expected.size.width, 3);
+                expect(attrs.vehicleBody.height).toBeCloseTo(expected.size.length, 3);
+            } else if (expected.type === 'cone') {
+                const points = attrs.conePoints.trim().split(/\s+/).map(pair => pair.split(',').map(Number));
+                const radius = expected.size.width / 2;
+                expect(points).toHaveLength(3);
+                expect(points[0][0]).toBeCloseTo(0, 3);
+                expect(points[0][1]).toBeCloseTo(-radius, 3);
+                expect(points[1][0]).toBeCloseTo(radius, 3);
+                expect(points[1][1]).toBeCloseTo(radius, 3);
+                expect(points[2][0]).toBeCloseTo(-radius, 3);
+                expect(points[2][1]).toBeCloseTo(radius, 3);
+            }
+        }
 
         const overlays = await page.locator('svg [data-scenario-overlay="true"]').evaluateAll(els =>
             els.map(el => ({
@@ -558,6 +628,54 @@ test('evaluating a practice attempt renders scorer classification and breakdown'
     await expect(breakdown).toContainText('Observation');
 });
 
+test('live practice snapshot reports a scenario line crossing to the scorer', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="perpendicular"]');
+    await page.waitForFunction(() => window.__lessonsAppTestApi.getPracticeMode() === 'perpendicular', null, { timeout: 5000 });
+
+    await page.evaluate(() => {
+        window.__lessonsAppTestApi.setPracticePose({ x: -4, z: 0.8, yaw: Math.PI });
+    });
+
+    const snapshot = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeAttemptSnapshot());
+    expect(snapshot.boundaryCrossings).toEqual(expect.arrayContaining([
+        expect.objectContaining({ boundaryId: 'front-stop-line' }),
+    ]));
+
+    const result = await page.evaluate(() => window.__lessonsAppTestApi.evaluatePracticeAttempt());
+    expect(result.passed).toBe(false);
+    expect(result.violations).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'front-boundary-crossing', severity: 'serious' }),
+    ]));
+    await expect(page.locator('[data-testid="practice-score-violations"]')).toContainText('Vehicle crossed a lesson boundary.');
+});
+
+test('live observation checklist defaults unchecked and reaches the scorer UI', async ({ page }) => {
+    await waitForLessonsApp(page);
+    await page.click('button[data-case="parallel"]');
+
+    const checks = page.locator('[data-testid="observation-check"]');
+    await expect(checks).toHaveCount(2);
+    await expect(checks.nth(0)).not.toBeChecked();
+    await expect(checks.nth(1)).not.toBeChecked();
+
+    await page.click('button[data-testid="practice-evaluate"]');
+
+    const result = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeScoreResult());
+    expect(result.violations).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'observation-missed', path: 'attempt.observationChecks.traffic-check' }),
+        expect.objectContaining({ code: 'observation-missed', path: 'attempt.observationChecks.front-swing-check' }),
+    ]));
+    expect(result.score.breakdown.observations.missed).toEqual(['traffic-check', 'front-swing-check']);
+    await expect(page.locator('[data-testid="practice-score-breakdown"]')).toContainText('Observation: 2 missed');
+    await expect(page.locator('[data-testid="practice-score-violations"]')).toContainText('Required observation check was missed.');
+
+    await checks.nth(0).check();
+    await page.click('button[data-testid="practice-evaluate"]');
+    const updated = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeScoreResult());
+    expect(updated.score.breakdown.observations.missed).toEqual(['front-swing-check']);
+});
+
 test('lesson switch clears stale score result and evaluates against the selected lesson', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');
@@ -566,10 +684,12 @@ test('lesson switch clears stale score result and evaluates against the selected
         window.__lessonsAppTestApi.evaluatePracticeAttempt(attempt)
     ), PARALLEL_PASS_ATTEMPT);
     await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Pass');
+    await expect(page.locator('[data-testid="practice-score-total"]')).toContainText('100 / 100');
+    await expect(page.locator('[data-testid="practice-score-breakdown"]')).toContainText('Final position');
 
     await page.click('button[data-case="perpendicular"]');
 
-    await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Not evaluated');
+    await expectScoreDomCleared(page);
     const cleared = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeScoreResult());
     expect(cleared).toBeNull();
 
@@ -599,7 +719,7 @@ test('injected serious attempt renders violations and corrective feedback', asyn
     await expect(page.locator('[data-testid="practice-score-feedback"]')).toContainText('Move in earlier');
 
     await page.click('button[data-testid="practice-reset"]');
-    await expect(page.locator('[data-testid="practice-score-classification"]')).toContainText('Not evaluated');
+    await expectScoreDomCleared(page);
     const cleared = await page.evaluate(() => window.__lessonsAppTestApi.getPracticeScoreResult());
     expect(cleared).toBeNull();
 });

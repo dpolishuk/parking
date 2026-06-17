@@ -455,14 +455,14 @@ export const LESSONS = {
             phase('pull-past', 'Pull past the target bay', 3, 10, -Math.PI / 2),
             phase('reverse-turn', 'Reverse toward the bay opening', 1.2, 7.5, -2.4),
             phase('square-up', 'Square the vehicle between the lines', -1.6, 5.4, Math.PI),
-            phase('settle', 'Settle at the back of the bay', -3.8, 3.4, Math.PI),
+            phase('settle', 'Settle at the back of the bay', -3.8, 3.5, Math.PI),
         ],
         scenario: {
             startPose: simulatorPose(3, 10, -Math.PI / 2),
             goalZone: {
                 id: 'reverse-bay-goal',
                 type: 'oriented-box',
-                center: { x: -3.8, z: 3.4, yaw: Math.PI },
+                center: { x: -3.8, z: 3.5, yaw: Math.PI },
                 size: { width: 2.7, length: 5.4 },
                 positionTolerance: { x: 0.35, z: 0.45 },
                 headingTolerance: 0.12,
@@ -479,7 +479,7 @@ export const LESSONS = {
             markers: [
                 line('reverse-left-marker', 'bay-line', { x: -5.15, z: 1 }, { x: -5.15, z: 6.6 }),
                 line('reverse-right-marker', 'bay-line', { x: -2.45, z: 1 }, { x: -2.45, z: 6.6 }),
-                { id: 'rear-stop-marker', type: 'stop-point', point: { x: -3.8, z: 1.1 } },
+                { id: 'rear-stop-marker', type: 'stop-point', point: { x: -3.8, z: 1.25 } },
             ],
             allowedDirections: ['reverse', 'forward'],
             reset: {
@@ -504,7 +504,7 @@ export const LESSONS = {
             },
             {
                 id: 'too-many-corrections',
-                trigger: 'correction-count-high',
+                trigger: 'correction-count',
                 message: 'Make one deliberate correction instead of several small shuffles.',
             },
         ],

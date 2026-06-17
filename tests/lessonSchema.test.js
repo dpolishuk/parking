@@ -164,3 +164,102 @@ test('schema rejects non-finite and non-number geometry values', async ({ page }
     expectError(result, 'fixture-parallel.phases[1].carPose.yaw', 'finite-number');
     expectError(result, 'fixture-parallel.scenario.startPose.yaw', 'finite-number');
 });
+
+test('schema rejects invalid scenario geometry and rubric thresholds by path', async ({ page }) => {
+    const cases = [
+        {
+            name: 'goal zone center',
+            path: 'fixture-parallel.scenario.goalZone.center.x',
+            mutate: (lesson) => {
+                lesson.scenario.goalZone.center.x = Infinity;
+            },
+        },
+        {
+            name: 'goal zone size',
+            path: 'fixture-parallel.scenario.goalZone.size.length',
+            mutate: (lesson) => {
+                lesson.scenario.goalZone.size.length = NaN;
+            },
+        },
+        {
+            name: 'boundary start point',
+            path: 'fixture-parallel.scenario.boundaries[0].from.z',
+            mutate: (lesson) => {
+                lesson.scenario.boundaries[0].from.z = Number.NEGATIVE_INFINITY;
+            },
+        },
+        {
+            name: 'boundary end point',
+            path: 'fixture-parallel.scenario.boundaries[0].to.x',
+            mutate: (lesson) => {
+                lesson.scenario.boundaries[0].to.x = '5';
+            },
+        },
+        {
+            name: 'obstacle pose',
+            path: 'fixture-parallel.scenario.obstacles[0].pose.yaw',
+            mutate: (lesson) => {
+                lesson.scenario.obstacles[0].pose.yaw = Infinity;
+            },
+        },
+        {
+            name: 'obstacle size',
+            path: 'fixture-parallel.scenario.obstacles[0].size.width',
+            mutate: (lesson) => {
+                lesson.scenario.obstacles[0].size.width = NaN;
+            },
+        },
+        {
+            name: 'marker point',
+            path: 'fixture-parallel.scenario.markers[0].point.x',
+            mutate: (lesson) => {
+                lesson.scenario.markers = [
+                    { id: 'target-point', type: 'stop-point', point: { x: Infinity, z: 2 } },
+                ];
+            },
+        },
+        {
+            name: 'marker line',
+            path: 'fixture-parallel.scenario.markers[0].to.z',
+            mutate: (lesson) => {
+                lesson.scenario.markers[0].to.z = NaN;
+            },
+        },
+        {
+            name: 'reset pose',
+            path: 'fixture-parallel.scenario.reset.pose.y',
+            mutate: (lesson) => {
+                lesson.scenario.reset.pose.y = Number.POSITIVE_INFINITY;
+            },
+        },
+        {
+            name: 'alignment rubric threshold',
+            path: 'fixture-parallel.scoringRubric.alignment.curbDistance.max',
+            mutate: (lesson) => {
+                lesson.scoringRubric.alignment.curbDistance.max = Infinity;
+            },
+        },
+    ];
+
+    for (const fixture of cases) {
+        const lesson = baseLesson();
+        fixture.mutate(lesson);
+        const result = await validateFixture(page, lesson);
+        expectError(result, fixture.path, 'finite-number');
+    }
+});
+
+test('schema reports the missing required maneuver path', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const result = await page.evaluate(async () => {
+        const [{ LESSONS }, { validateLessons }] = await Promise.all([
+            import('/src/lessons/lessonData.js'),
+            import('/src/lessons/lessonSchema.js'),
+        ]);
+        const lessons = { ...LESSONS };
+        delete lessons.reverseBay;
+        return validateLessons(lessons);
+    });
+
+    expectError(result, 'maneuvers.reverseBay', 'required');
+});

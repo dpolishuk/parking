@@ -229,6 +229,63 @@ test('excessive correction attempts follow lesson rubric thresholds', async ({ p
     expectViolation(seriousResult, 'correction-count', 'serious');
 });
 
+test('reverse bay correction faults surface the lesson feedback rule', async ({ page }) => {
+    const result = await scoreAttempt(page, 'reverseBay', {
+        finalPose: { x: -3.8, z: 3.4, yaw: Math.PI },
+        maxSpeedKmh: 1.2,
+        corrections: 2,
+        contacts: [],
+        boundaryCrossings: [],
+        observationChecks: { 'all-around-check': true, 'rear-zone-check': true },
+        harshInputCount: 0,
+    });
+
+    expect(result.classification).toBe('minor');
+    expectViolation(result, 'correction-count', 'minor');
+    expect(result.feedback).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+            id: 'too-many-corrections',
+            trigger: 'correction-count',
+            message: 'Make one deliberate correction instead of several small shuffles.',
+        }),
+    ]));
+});
+
+test('reverse bay rear boundary clearance is measured by the scorer', async ({ page }) => {
+    const closeResult = await scoreAttempt(page, 'reverseBay', {
+        finalPose: { x: -3.8, z: 3.4, yaw: Math.PI },
+        maxSpeedKmh: 1.2,
+        corrections: 0,
+        rearBoundaryClearance: 0.1,
+        contacts: [],
+        boundaryCrossings: [],
+        observationChecks: { 'all-around-check': true, 'rear-zone-check': true },
+        harshInputCount: 0,
+    });
+
+    expect(closeResult.passed).toBe(true);
+    expect(closeResult.classification).toBe('minor');
+    expectViolation(closeResult, 'rear-boundary-close', 'minor');
+    expect(closeResult.score.breakdown.alignment.checks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'rearBoundaryClearance', value: 0.1 }),
+    ]));
+
+    const crossingResult = await scoreAttempt(page, 'reverseBay', {
+        finalPose: { x: -3.8, z: 3.4, yaw: Math.PI },
+        maxSpeedKmh: 1.2,
+        corrections: 0,
+        rearBoundaryClearance: -0.05,
+        contacts: [],
+        boundaryCrossings: [],
+        observationChecks: { 'all-around-check': true, 'rear-zone-check': true },
+        harshInputCount: 0,
+    });
+
+    expect(crossingResult.passed).toBe(false);
+    expect(crossingResult.classification).toBe('serious');
+    expectViolation(crossingResult, 'rear-boundary-crossing', 'serious');
+});
+
 test('missing observation checks are minor faults tied to prompt IDs', async ({ page }) => {
     const result = await scoreAttempt(page, 'curbJudgment', {
         finalPose: { x: -0.8, z: 6, yaw: 0 },
@@ -248,6 +305,40 @@ test('missing observation checks are minor faults tied to prompt IDs', async ({ 
             path: 'attempt.observationChecks.rear-traffic-check',
         }),
     ]));
+});
+
+test('minor-only faults exceeding the pass limit escalate to serious failure scoring', async ({ page }) => {
+    const result = await scoreWithDynamicLesson(page, 'parallel', (LESSONS) => {
+        const lesson = {
+            ...LESSONS.parallel,
+            feedbackRules: [],
+            scoringRubric: {
+                ...LESSONS.parallel.scoringRubric,
+                classification: {
+                    ...LESSONS.parallel.scoringRubric.classification,
+                    passMaxMinorFaults: 1,
+                    seriousFailureScore: 17,
+                },
+            },
+        };
+        const attempt = {
+            finalPose: { x: -4, z: 6, yaw: 0 },
+            maxSpeedKmh: 1.2,
+            corrections: 0,
+            contacts: [],
+            boundaryCrossings: [],
+            observationChecks: {},
+            harshInputCount: 0,
+        };
+        return { lesson, attempt };
+    });
+
+    expect(result.passed).toBe(false);
+    expect(result.classification).toBe('serious');
+    expect(result.score.total).toBe(17);
+    expect(result.score.minorFaults).toBe(2);
+    expect(result.score.seriousFaults).toBe(0);
+    expect(result.violations.every(violation => violation.severity === 'minor')).toBe(true);
 });
 
 test('ordinary malformed attempt inputs return structured invalid-attempt errors', async ({ page }) => {
