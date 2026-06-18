@@ -526,6 +526,54 @@ test('reset returns practice car to current lesson start pose', async ({ page })
     }), { timeout: 3000 }).toBeLessThan(0.1);
 });
 
+test('live yaw-zero practice footprint is long along world z like scorer geometry', async ({ page }) => {
+    await waitForLessonsApp(page);
+
+    const footprint = await page.evaluate(async () => {
+        const container = document.createElement('div');
+        container.id = `practice-yaw-footprint-${Date.now()}`;
+        Object.assign(container.style, {
+            position: 'fixed',
+            left: '-10000px',
+            top: '0',
+            width: '480px',
+            height: '320px',
+        });
+        document.body.appendChild(container);
+
+        const [{ PracticeScene }, THREE] = await Promise.all([
+            import('/src/lessons/PracticeScene.js'),
+            import('three'),
+        ]);
+        const practice = new PracticeScene(container.id, 'parallel');
+
+        try {
+            await new Promise(requestAnimationFrame);
+            practice.setVehiclePoseForTest({ x: 0, z: 0, yaw: 0 });
+            await new Promise(requestAnimationFrame);
+
+            const box = new THREE.Box3().setFromObject(practice.carMesh.chassis);
+            const finalPose = practice.getFinalPose();
+            return {
+                finalPose,
+                xExtent: box.max.x - box.min.x,
+                zExtent: box.max.z - box.min.z,
+            };
+        } finally {
+            if (practice.trailManager?.scene && typeof practice.trailManager.scene.remove !== 'function') {
+                practice.trailManager.scene.remove = () => {};
+            }
+            practice.dispose();
+            container.remove();
+        }
+    });
+
+    expect(footprint.finalPose.yaw).toBeCloseTo(0, 3);
+    expect(footprint.zExtent).toBeGreaterThan(4.0);
+    expect(footprint.xExtent).toBeLessThan(2.2);
+    expect(footprint.zExtent).toBeGreaterThan(footprint.xExtent + 1.5);
+});
+
 test('camera presets change active camera name', async ({ page }) => {
     await waitForLessonsApp(page);
     await page.click('button[data-case="parallel"]');

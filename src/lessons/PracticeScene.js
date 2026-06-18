@@ -14,6 +14,7 @@ const TRAIL_SAMPLE_MIN_HORIZONTAL_SPEED_KMH = 0.05;
 const VEHICLE_HALF_WIDTH = CHASSIS_WIDTH / 2;
 const VEHICLE_HALF_LENGTH = CHASSIS_LENGTH / 2;
 const INCIDENT_EPSILON = 1e-6;
+const PHYSICS_YAW_OFFSET = Math.PI / 2;
 
 function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value);
@@ -32,6 +33,16 @@ function normalizeAngle(angle) {
 
 function headingDifference(actualYaw, targetYaw) {
     return Math.abs(normalizeAngle(actualYaw - targetYaw));
+}
+
+function lessonYawToPhysicsYaw(yaw) {
+    if (!isFiniteNumber(yaw)) return NaN;
+    return normalizeAngle(-yaw - PHYSICS_YAW_OFFSET);
+}
+
+function physicsYawToLessonYaw(yaw) {
+    if (!isFiniteNumber(yaw)) return NaN;
+    return normalizeAngle(-yaw - PHYSICS_YAW_OFFSET);
 }
 
 function localPoseInGoalZone(finalPose, goalZone) {
@@ -301,9 +312,13 @@ export class PracticeScene {
 
         this.mode = mode;
         this.startPose = this.getStartPose(mode);
+        const vehicleStartPose = {
+            ...this.startPose,
+            yaw: lessonYawToPhysicsYaw(this.startPose.yaw),
+        };
 
         if (this.vehicle) {
-            this.vehicle.setStartPose(this.startPose);
+            this.vehicle.setStartPose(vehicleStartPose);
             this.vehicle.reset();
         } else {
             this.vehicle = new Vehicle(this.world, {
@@ -311,7 +326,7 @@ export class PracticeScene {
                 y: this.startPose.y,
                 z: this.startPose.z,
             });
-            this.vehicle.setStartPose(this.startPose);
+            this.vehicle.setStartPose(vehicleStartPose);
             this.vehicle.reset();
         }
 
@@ -510,7 +525,7 @@ export class PracticeScene {
         const finalPose = {
             x: body.position.x,
             z: body.position.z,
-            yaw,
+            yaw: physicsYawToLessonYaw(yaw),
         };
 
         if (!isFiniteNumber(finalPose.x) || !isFiniteNumber(finalPose.z) || !isFiniteNumber(finalPose.yaw)) {
@@ -667,7 +682,7 @@ export class PracticeScene {
             isFiniteNumber(pose?.z) ? pose.z : body.position.z
         );
         if (isFiniteNumber(pose?.yaw)) {
-            body.quaternion.setFromEuler(0, pose.yaw, 0);
+            body.quaternion.setFromEuler(0, lessonYawToPhysicsYaw(pose.yaw), 0);
         }
         body.velocity.set(0, 0, 0);
         body.angularVelocity.set(0, 0, 0);

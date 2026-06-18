@@ -10,6 +10,7 @@ const BLOCKED_PATH_SEGMENTS = new Set([
   'node_modules',
   'test-results',
 ]);
+const MAX_DECODE_PASSES = 4;
 
 const MIME_TYPES = {
   '.html': 'text/html',
@@ -42,16 +43,48 @@ function send(res, statusCode, body) {
   res.end(body);
 }
 
+function getRawPath(reqUrl) {
+  if (typeof reqUrl !== 'string' || reqUrl.length === 0) {
+    return null;
+  }
+
+  const end = reqUrl.search(/[?#]/);
+  return end === -1 ? reqUrl : reqUrl.slice(0, end);
+}
+
+function decodePath(rawPath) {
+  let decoded = rawPath;
+  for (let pass = 0; pass < MAX_DECODE_PASSES; pass++) {
+    const next = decodeURIComponent(decoded);
+    if (next === decoded) return next;
+    decoded = next;
+  }
+  return decoded;
+}
+
+function isBlockedSegment(segment) {
+  return segment.startsWith('.') || BLOCKED_PATH_SEGMENTS.has(segment);
+}
+
 function resolveRequestPath(reqUrl) {
+  const rawPath = getRawPath(reqUrl);
+  if (!rawPath || !rawPath.startsWith('/')) {
+    return { statusCode: 400, body: 'Bad request' };
+  }
+
   let pathname;
   try {
-    pathname = decodeURIComponent(new URL(reqUrl, `http://${HOST}`).pathname);
+    pathname = decodePath(rawPath);
   } catch {
     return { statusCode: 400, body: 'Bad request' };
   }
 
-  const segments = pathname.split('/').filter(Boolean);
-  if (segments.some(segment => segment.startsWith('.') || BLOCKED_PATH_SEGMENTS.has(segment))) {
+  if (pathname.includes('\0')) {
+    return { statusCode: 400, body: 'Bad request' };
+  }
+
+  const segments = pathname.split(/[\\/]+/).filter(Boolean);
+  if (segments.some(isBlockedSegment)) {
     return { statusCode: 403, body: 'Forbidden' };
   }
 
