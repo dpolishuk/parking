@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const baseURL = process.env.PORT ? `http://127.0.0.1:${process.env.PORT}` : undefined;
+
 export default defineConfig({
     testDir: './tests',
     fullyParallel: true,
@@ -8,7 +10,7 @@ export default defineConfig({
     workers: 1,
     reporter: 'list',
     use: {
-        baseURL: 'http://localhost:8000',
+        baseURL,
         trace: 'on-first-retry',
     },
     projects: [
